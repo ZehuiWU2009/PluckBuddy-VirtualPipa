@@ -2,7 +2,7 @@
 //  PipaOpenStringsPad.swift
 //  PluckBuddy
 //
-//  Created by 吴泽荟（Zehui Wu） on 2026/11/17.
+// Created by Zehui Wu (吴泽荟) on 2026/11/17.
 //
 //  弹挑模式的空弦面板：真琴空弦特写 + 四根竖弦 + 指尖拖尾。
 //

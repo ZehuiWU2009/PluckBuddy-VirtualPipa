@@ -2,7 +2,7 @@
 //  VisionTechniqueClassifier.swift
 //  PluckBuddy
 //
-//  Created by 吴泽荟（Zehui Wu） on 2026/10/27.
+// Created by Zehui Wu (吴泽荟) on 2026/10/27.
 //
 //  基于 Apple Vision 21 关键点的指法分类器，区分三类指法：
 //    弹挑 (pluck)  —— 食指与拇指交替拨动，手腕基本不动、转动很小；

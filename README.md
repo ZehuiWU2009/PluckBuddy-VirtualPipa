@@ -459,6 +459,12 @@ v1.0 through v1.3 were built as the Chinese edition between late September and e
 - Tremolo Bloom and Sweep Ripple put their trend strips back under the animation: speed and uniformity for one, weight and direction balance for the other. Their top corners keep only counters, so no number has to be read twice
 - Added the "次/秒" localization key so the tempo readout stays the same across all three language tables
 
+### v3.7 · Holding the line through the report (2026-11-30)
+
+- The navigation gesture guard got stronger. It now covers the full screen and runs on an explicit lifecycle: it locks the moment you enter play and unlocks only when you confirm the report. It re-checks every 30 ms on the common run-loop mode, so a swipe cannot sneak past while the loop switches modes during tracking. It also takes over the gesture delegate and every edge pan recognizer, which closes the multi-touch and report-overlay cases the earlier version missed. The corner back button still works
+- The shared readout card was re-laid out into three fixed zones: icon, number and unit. The icon sits left, the number and unit are centred, and the card is narrower at 104 pt. Units stay on one line, so the two-character direction labels no longer wrap on small screens. The timer card, which has no unit, centres its number in the merged zone
+- Every Swift source file now carries an author line with the file's creation date
+
 ## Known Limitations / To Be Improved
 
 - Classifier precision is still limited by the training data distribution. If the real-device console shows `rms > 0.05` but `pipa < 0.3`, the model's discriminative power is insufficient for the current microphone sound quality, and it needs to be retrained with the Create ML Sound Analysis template (≥ 30 clips of 16 kHz audio per class; a clearly better model can usually be produced within 30 minutes)
@@ -924,6 +930,12 @@ v1.0 到 v1.3 是 2026 年 9 月底到 10 月初以中文版形态走完的四�
 - 得分卡和右上读数统一了材质、字号和宽度。图标列与数字列固定，次数从 9 涨到 100、计时越过一分钟，旁边的元素都不会跟着挪
 - 轮指花开和扫弦水波把趋势条放回动画下方：一个是速度与均匀度，一个是力度与方向平衡。右上角只留下计数，同一个数字不再读两遍
 - 三张语言表补上「次/秒」的本地化条目，速度读数在各语言下保持一致
+
+### v3.7 · 手势锁撑到报告确认(2026-11-30)
+
+- 导航手势锁加固了。现在铺满全屏，生命周期由明确的事件控制：进 play 立刻锁住，只有点报告确认才解锁。它每 30 毫秒在 common 运行循环模式上复查一次，手指滑动时循环切换模式也不会让手势钻空子；同时接管手势的 delegate 和所有边缘手势识别器，堵住上一版漏掉的多指滑动和报告遮罩下的右滑。左上角返回按钮照旧能用
+- 三页共用的读数卡重新划成三个固定区：图标、数字、单位。图标靠左，数字和单位居中，卡片收窄到 104pt。单位强制单行，小屏上两字的方向标签不再折行；没有单位的计时卡把数字放在合并区正中
+- 所有 Swift 源码文件都补上了带创建日期的署名行
 
 ## 已知限制 / 待改进
 

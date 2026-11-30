@@ -2,7 +2,7 @@
 //  RunningPracticeView.swift
 //  PluckBuddy
 //
-//  Created by 吴泽荟（Zehui Wu） on 2026/7/15.
+// Created by Zehui Wu (吴泽荟) on 2026/7/15.
 //
 
 import SwiftUI
@@ -15,6 +15,9 @@ struct RunningPracticeView: View {
 
     /// 演示 / 弹挑 两种体验。进模块先播演示，播完弹框询问；也可手动点 Picker 切换。
     @State private var mode: Int = 0
+    /// 手势锁生命周期：进 play 置 true，报告点「确认」置 false。与 mode 解耦，
+    /// 这样报告盖着时仍锁，确认后才放行。
+    @State private var gestureLocked = false
     /// 演示播完后是否弹出"要不要亲自试试"确认框。
     @State private var showTryPrompt = false
     /// 设置弹窗：目标速度 / 时长 / 节拍器开关与音色。
@@ -22,9 +25,6 @@ struct RunningPracticeView: View {
     /// 设置弹窗确认后是否进入弹挑模式。看完演示点「确认」→ 先出设置页，设置确认后才切到 play；
     /// 顶部齿轮直接开设置时保持 false，确认只刷新当前练习、不切模式。
     @State private var enterPlayAfterSettings = false
-    /// 演奏页的右滑返回一直锁着，连演奏完弹出的报告页也锁；报告点「确认」才解锁。
-    @State private var swipeBackLocked = true
-
     /// 报告弹框的「确认」要退回主菜单，走导航栈自带的 dismiss。
     @Environment(\.dismiss) private var dismiss
 
@@ -38,10 +38,9 @@ struct RunningPracticeView: View {
             ], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
 
-            // 演奏页禁用系统右滑返回：向右挑弦时手指从边缘起划不会被当成"返回上一级"。
-            // 报告页也继续锁着，只有报告「确认」点了才解锁。
-            SwipeBackDisabler(isLocked: $swipeBackLocked)
-                .frame(width: 0, height: 0)
+            // 手势锁：进 play 铺满全屏接管右滑，报告点「确认」才解除。
+            PlayModeGestureGuard(disabled: gestureLocked)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             content
 
@@ -346,9 +345,8 @@ struct RunningPracticeView: View {
                            accentStart: .blue,
                            accentEnd: .cyan,
                            icon: "chart.bar.fill") {
-            // 报告「确认」才解锁右滑返回：演奏刚结束、报告刚弹出时仍锁着，
-            // 手指还在边缘划不会被判成返回上一级。
-            swipeBackLocked = false
+            // 手势锁生命周期终点：报告「确认」才放行右滑。
+            gestureLocked = false
             dismiss()
         }
     }
@@ -522,6 +520,8 @@ struct RunningPracticeView: View {
     /// 不再有手动模式切换。两条路径都不请求麦克风；切走演示时务必停视频，避免声音残留。
     private func applyMode(_ new: Int) {
         mode = new
+        // 手势锁生命周期起点：进入 play 立刻锁住全屏右滑。
+        gestureLocked = (new == 1)
         showTryPrompt = false
         viewModel.stopPractice()
         if new == 0 {
@@ -1063,35 +1063,46 @@ struct DataBadge: View {
     let unit: String
     let color: Color
 
-    /// 三页右上读数共用一张卡：总宽、图标列、数值列都固定，
-    /// 数字从 9 涨到 100、时长从 0:09 走到 10:09 时卡片都不会变宽或跳动，
-    /// 三页的胶囊边缘也就天然对齐。数值列右对齐，位数变化只往左长。
-    private static let cardWidth: CGFloat = 120
-    private static let iconWidth: CGFloat = 18
-    private static let valueWidth: CGFloat = 42
+    /// 三页右上读数共用一张卡：卡片宽度固定，三页胶囊边缘天然对齐。
+    /// 内容划成三块区域，宽度相加正好铺满卡片：图标区靠左、数字区居中、单位区居中。
+    /// 没有单位时（计时卡）把数字区和单位区并成一块，数字居中。
+    private static let cardWidth: CGFloat = 104
+    private static let iconZone: CGFloat = 22
+    private static let valueZone: CGFloat = 32
+    private static let unitZone: CGFloat = 34
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 0) {
             Image(systemName: icon)
                 .font(.subheadline)
                 .foregroundStyle(color)
-                .frame(width: Self.iconWidth, alignment: .leading)
+                .frame(width: Self.iconZone, alignment: .leading)
 
-            Text(value)
-                .font(.subheadline)
-                .fontWeight(.bold)
-                .monospacedDigit()
-                .foregroundStyle(.primary)
-                .frame(width: Self.valueWidth, alignment: .trailing)
+            if unit.isEmpty {
+                // 无单位：数字和单位并成一个区，按单位区的居中口径摆放。
+                Text(value)
+                    .font(.subheadline)
+                    .fontWeight(.bold)
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+                    .frame(width: Self.valueZone + Self.unitZone, alignment: .center)
+            } else {
+                Text(value)
+                    .font(.subheadline)
+                    .fontWeight(.bold)
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+                    .frame(width: Self.valueZone, alignment: .center)
 
-            if !unit.isEmpty {
                 Text(unit)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(width: Self.unitZone, alignment: .center)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .frame(width: Self.cardWidth, alignment: .leading)
         // 早先是 40% 黑底 + 默认黑字：深色胶囊上压黑字，落在浅蓝渐变里几乎读不出来。
@@ -1566,6 +1577,172 @@ struct PracticeSettingsSheet: View {
     }
 }
 
+
+/// play 模式禁用系统右滑返回，报告弹框期间同样锁住，报告点「确认」离页才恢复。
+/// 左上角返回按钮是 navigationBar 上的控件，不受影响。
+///
+/// 为什么需要定时复查：UINavigationController 会在 push 动画结束、报告卡片出现、
+/// 视图重新布局等时机重新配置 interactivePopGestureRecognizer——哪怕已经从
+/// view 上摘掉，它也会被加回来。所以不能只摘一次，必须在 play 期间持续强制摘除，
+/// 并接管 delegate 做双保险。定时器很轻，只做一次数组查找，屏幕外自动停。
+struct PlayModeGestureGuard: UIViewControllerRepresentable {
+    /// true = 当前处于演奏（play）模式，禁右滑。
+    let disabled: Bool
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.setDisabled(disabled)
+    }
+
+    /// 手势拦截器：锁住时两道闸门都返回 false，多指滑动也起不来。
+    final class PopGuard: NSObject, UIGestureRecognizerDelegate {
+        var isLocked = true
+        weak var original: UIGestureRecognizerDelegate?
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if isLocked { return false }
+            return original?.gestureRecognizer?(g, shouldReceive: touch) ?? true
+        }
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            if isLocked { return false }
+            return original?.gestureRecognizerShouldBegin?(g) ?? true
+        }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            original?.gestureRecognizer?(g, shouldRecognizeSimultaneouslyWith: other) ?? false
+        }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+            original?.gestureRecognizer?(g, shouldRequireFailureOf: other) ?? false
+        }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            original?.gestureRecognizer?(g, shouldBeRequiredToFailBy: other) ?? false
+        }
+    }
+
+    final class Controller: UIViewController {
+        private weak var popGesture: UIGestureRecognizer?
+        private weak var originalDelegate: UIGestureRecognizerDelegate?
+        private let guardDelegate = PopGuard()
+        private var disabled = false
+        private var timer: Timer?
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.backgroundColor = .clear
+            view.isUserInteractionEnabled = false
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            if disabled { enforceLock(); startTimer() }
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            if disabled { enforceLock() }
+        }
+
+        func setDisabled(_ value: Bool) {
+            disabled = value
+            guardDelegate.isLocked = value
+            if value {
+                enforceLock()
+                startTimer()
+            } else {
+                stopTimer()
+                restore()
+            }
+        }
+
+        /// 从自身 parent 链往上找最近的导航控制器，这比从 window root 递归可靠：
+        /// 后者用 children.last 猜，练习页若在 tab/多栈结构里会找错栈。
+        private func findNavigationController() -> UINavigationController? {
+            var current: UIViewController? = self
+            while let vc = current {
+                if let nav = vc as? UINavigationController { return nav }
+                current = vc.parent
+            }
+            return nil
+        }
+
+        /// 每次都无条件重摘、重设 delegate，不再用 removed 标志——系统加回来就再摘一次。
+        private func enforceLock() {
+            guard let nav = findNavigationController() else { return }
+            // 导航栈自己的 pop 手势 + SwiftUI 可能额外挂的其它屏幕边缘手势，一并掐掉。
+            // 截图里报告卡盖着还能滑走，很可能就是别的边缘手势在起作用。
+            if let list = nav.view.gestureRecognizers {
+                for gesture in list where gesture is UIScreenEdgePanGestureRecognizer {
+                    gesture.isEnabled = false
+                    if gesture.delegate !== guardDelegate {
+                        gesture.delegate = guardDelegate
+                    }
+                }
+            }
+            guard let g = nav.interactivePopGestureRecognizer else { return }
+            popGesture = g
+            if let list = nav.view.gestureRecognizers, list.contains(where: { $0 === g }) {
+                nav.view.removeGestureRecognizer(g)
+            }
+            g.isEnabled = false
+            // 无条件重设：UINavigationController 可能在任意时机把 delegate 换回自己，
+            // 只在"还不是我们"时才设会漏掉它中途换回去又换回来的窗口。
+            if g.delegate !== guardDelegate {
+                originalDelegate = g.delegate
+                guardDelegate.original = originalDelegate
+            }
+            g.delegate = guardDelegate
+        }
+
+        private func restore() {
+            guard let nav = findNavigationController() else { return }
+            // 恢复被关掉的其它边缘手势：把 delegate 还回去、isEnabled 复位。
+            if let list = nav.view.gestureRecognizers {
+                for gesture in list where gesture is UIScreenEdgePanGestureRecognizer {
+                    if gesture.delegate === guardDelegate { gesture.delegate = originalDelegate }
+                    if gesture !== popGesture { gesture.isEnabled = true }
+                }
+            }
+            guard let g = popGesture else { return }
+            if g.delegate === guardDelegate { g.delegate = originalDelegate }
+            if let list = nav.view.gestureRecognizers, !list.contains(where: { $0 === g }) {
+                nav.view.addGestureRecognizer(g)
+            }
+            g.isEnabled = true
+            popGesture = nil
+            originalDelegate = nil
+        }
+
+        private func startTimer() {
+            guard timer == nil else { return }
+            // 关键：必须注册到 .common，不能用 scheduledTimer 默认的 .default。
+            // 手指在屏幕上滑动时 RunLoop 切到 .tracking，.default 的定时器会停摆——
+            // 恰恰在用户右滑的那一刻系统把手势加回来，没人重摘，就 pop 出去了。
+            let t = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in
+                guard let self = self else { return }
+                if self.view.window == nil || !self.disabled {
+                    self.stopTimer()
+                    return
+                }
+                self.enforceLock()
+            }
+            RunLoop.main.add(t, forMode: .common)
+            timer = t
+        }
+
+        private func stopTimer() {
+            timer?.invalidate()
+            timer = nil
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            if isMovingFromParent || isBeingDismissed {
+                stopTimer()
+                restore()
+            }
+        }
+    }
+}
 
 #Preview {
     NavigationStack {

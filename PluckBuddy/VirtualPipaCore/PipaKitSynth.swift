@@ -1,3 +1,9 @@
+//
+//  PipaKitSynth.swift
+//  PluckBuddy
+//
+// Created by Zehui Wu (吴泽荟) on 2026/11/19.
+//
 import Foundation
 
 /// The instrument as it was measured: four strings of fitted partials, played

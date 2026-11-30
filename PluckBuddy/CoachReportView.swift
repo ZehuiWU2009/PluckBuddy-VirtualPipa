@@ -2,7 +2,7 @@
 //  CoachReportView.swift
 //  PluckBuddy
 //
-//  Created by 吴泽荟（Zehui Wu） on 2026/10/29.
+// Created by Zehui Wu (吴泽荟) on 2026/10/29.
 //
 //  演奏结束后弹出的「分析评价报告」。融合视频手型评估与音频分析，
 //  头部以情感把握的一句话替代原「总体评价」，结构为：

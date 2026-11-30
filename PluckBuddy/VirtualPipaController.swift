@@ -2,7 +2,7 @@
 //  VirtualPipaController.swift
 //  PluckBuddy
 //
-//  Created by 吴泽荟（Zehui Wu） on 2026/11/13.
+// Created by Zehui Wu (吴泽荟) on 2026/11/13.
 //
 //  Gesture-driven "air Pipa" controller for the Swift Student Challenge.
 //

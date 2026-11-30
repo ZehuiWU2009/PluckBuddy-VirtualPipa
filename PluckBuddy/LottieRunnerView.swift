@@ -2,7 +2,7 @@
 //  LottieRunnerView.swift
 //  PluckBuddy
 //
-//  Created by 吴泽荟（Zehui Wu） on 2026/10/11.
+// Created by Zehui Wu (吴泽荟) on 2026/10/11.
 //
 //  Lottie 跑步动画视图
 //

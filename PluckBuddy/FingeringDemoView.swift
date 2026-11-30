@@ -2,6 +2,8 @@
 //  FingeringDemoView.swift
 //  PluckBuddy
 //
+// Created by Zehui Wu (吴泽荟) on 2026/11/13.
+//
 //  Smart Fingering Coach — offline reference demo.
 //
 //  Plays a bundled reference clip that shows a correct hand posture on the Pipa,
@@ -13,7 +15,7 @@
 //  to the network. This is the no-instrument path for the Swift Student Challenge
 //  three-minute experience.
 //
-//  Created by 吴泽荟（Zehui Wu） on 2026/11/13.
+// Created by Zehui Wu (吴泽荟) on 2026/11/13.
 //
 
 import SwiftUI

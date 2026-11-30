@@ -1,3 +1,9 @@
+//
+//  PipaSynth.swift
+//  PluckBuddy
+//
+// Created by Zehui Wu (吴泽荟) on 2026/11/13.
+//
 import Foundation
 
 /// Four-string Pipa synthesis engine.

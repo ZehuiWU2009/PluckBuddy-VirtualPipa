@@ -2,7 +2,7 @@
 //  VirtualPipaPlayView.swift
 //  PluckBuddy
 //
-//  Created by 吴泽荟（Zehui Wu） on 2026/11/13.
+// Created by Zehui Wu (吴泽荟) on 2026/11/13.
 //
 //  SSC "play without a Pipa" screen: a camera feed with a 2D virtual Pipa
 //  overlay. Only the neck itself is drawn — the sensing rules stay in

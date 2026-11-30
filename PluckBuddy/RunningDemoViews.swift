@@ -2,6 +2,8 @@
 //  RunningDemoViews.swift
 //  PluckBuddy
 //
+// Created by Zehui Wu (吴泽荟) on 2026/11/17.
+//
 //  Running 游戏的两个演示辅助视图 + 拨弦声播放器。
 //  供 SSC 评审使用：评委没有真 Pipa，也不装麦克风权限。
 //

@@ -2,7 +2,7 @@
 //  RankingListView.swift
 //  PluckBuddy
 //
-//  Created by 吴泽荟（Zehui Wu） on 2026-09-08.
+// Created by Zehui Wu (吴泽荟) on 2026-09-08.
 //  排行榜视图
 //
 

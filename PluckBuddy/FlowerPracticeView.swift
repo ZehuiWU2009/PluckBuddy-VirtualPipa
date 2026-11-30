@@ -2,7 +2,7 @@
 //  FlowerPracticeView.swift
 //  PluckBuddy
 //
-//  Created by 吴泽荟（Zehui Wu） on 2026/7/15.
+// Created by Zehui Wu (吴泽荟) on 2026/7/15.
 //
 
 import SwiftUI
@@ -18,15 +18,14 @@ struct FlowerPracticeView: View {
 
     /// 演示 / 弹拨两种体验。进模块先停在演示，播完弹框询问，不再有手动切换。
     @State private var mode: Int = 0
+    /// 手势锁生命周期：进 play 置 true，报告点「确认」置 false，与 mode 解耦。
+    @State private var gestureLocked = false
     /// 演示播完后是否弹出"要不要亲自试试"确认框。
     @State private var showTryPrompt = false
     /// 设置弹窗：目标速度 / 时长 / 节拍器开关与音色。
     @State private var showSettings = false
     /// 设置确认后是否进入弹拨模式。看完演示点「确认」→ 先出设置页，确认后才切到 play。
     @State private var enterPlayAfterSettings = false
-    /// 演奏页的右滑返回一直锁着，连演奏完弹出的报告页也锁；报告点「确认」才解锁。
-    @State private var swipeBackLocked = true
-
     var body: some View {
         ZStack {
             // 整体底色：淡粉 → 粉紫 → 淡紫，和「弹挑跑步」的蓝绿是同一套亮度关系，
@@ -38,10 +37,9 @@ struct FlowerPracticeView: View {
             ], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
 
-            // 演奏页禁用系统右滑返回：轮指横向划弦不被当成"返回上一级"。
-            // 报告页也继续锁着，只有报告「确认」点了才解锁。
-            SwipeBackDisabler(isLocked: $swipeBackLocked)
-                .frame(width: 0, height: 0)
+            // 手势锁：进 play 铺满全屏接管右滑，报告点「确认」才解除。
+            PlayModeGestureGuard(disabled: gestureLocked)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             content
 
@@ -370,9 +368,8 @@ struct FlowerPracticeView: View {
                            accentStart: .pink,
                            accentEnd: .purple,
                            icon: "camera.macro") {
-            // 报告「确认」才解锁右滑返回：演奏刚结束、报告刚弹出时仍锁着，
-            // 手指还在边缘划不会被判成返回上一级。
-            swipeBackLocked = false
+            // 手势锁生命周期终点：报告「确认」才放行右滑。
+            gestureLocked = false
             dismiss()
         }
     }
@@ -519,6 +516,8 @@ struct FlowerPracticeView: View {
     /// 切换模式：0=演示（脚本加速 + 视频），1=弹拨（无麦克风，靠虚拟琴拨弦驱动）。
     private func applyMode(_ new: Int) {
         mode = new
+        // 手势锁生命周期起点：进入 play 立刻锁住全屏右滑。
+        gestureLocked = (new == 1)
         showTryPrompt = false
         viewModel.stopPractice()
         if new == 0 {

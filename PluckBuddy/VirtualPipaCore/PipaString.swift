@@ -1,3 +1,9 @@
+//
+//  PipaString.swift
+//  PluckBuddy
+//
+// Created by Zehui Wu (吴泽荟) on 2026/11/13.
+//
 import Foundation
 
 /// One string of the Pipa: a digital waveguide running the Karplus-Strong

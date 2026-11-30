@@ -2,7 +2,7 @@
 //  CoachReport.swift
 //  PluckBuddy
 //
-//  Created by 吴泽荟（Zehui Wu） on 2026/10/29.
+// Created by Zehui Wu (吴泽荟) on 2026/10/29.
 //
 //  智能指法教练的「分析评价报告」数据模型与端侧分析器。
 //  报告融合两种真实评价信号：

@@ -1,3 +1,9 @@
+//
+//  PipaKitVoice.swift
+//  PluckBuddy
+//
+// Created by Zehui Wu (吴泽荟) on 2026/11/19.
+//
 import Foundation
 
 /// One sounding note of the measured model: every partial of one string, with

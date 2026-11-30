@@ -1,3 +1,9 @@
+//
+//  PipaTuning.swift
+//  PluckBuddy
+//
+// Created by Zehui Wu (吴泽荟) on 2026/11/13.
+//
 import Foundation
 
 /// Musical parameters of the Pipa: tuning, positions and pitch conversion.
