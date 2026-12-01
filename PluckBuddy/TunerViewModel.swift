@@ -9,6 +9,138 @@ import Foundation
 import AVFoundation
 import Combine
 
+// MARK: - 乐器与空弦定音
+
+/// 一根空弦。同一件乐器内音名带八度，天然唯一，可直接当标识用。
+struct TunerString: Identifiable {
+    /// 界面显示的音名，如 A3
+    let displayNote: String
+    /// 传统弦名。琵琶用「子弦 / 中弦 / 老弦 / 缠弦」，中阮用「一弦…四弦」；
+    /// 吉他、尤克里里、班卓琴和古筝按弦号显示，走 stringNumber。
+    let traditionalName: String
+    /// 编号弦的序号（1 起）；有值时界面按「第 N 弦」显示，不读 traditionalName
+    let stringNumber: Int?
+    /// MIDI 音高。频率由它算，避免手写小数时出现 164.81 / 164.8 这种不一致
+    let midi: Int
+
+    var id: String { displayNote }
+    var frequency: Double { 440 * pow(2, Double(midi - 69) / 12) }
+
+    init(displayNote: String, traditionalName: String = "", stringNumber: Int? = nil, midi: Int) {
+        self.displayNote = displayNote
+        self.traditionalName = traditionalName
+        self.stringNumber = stringNumber
+        self.midi = midi
+    }
+
+    /// 界面上的弦名（已本地化）
+    var localizedName: String {
+        if let number = stringNumber { return String(format: L("第%d弦"), number) }
+        return L(traditionalName)
+    }
+}
+
+/// 调音器支持的乐器。空弦一律按音高从高到低排列，界面就按这个顺序摆放。
+enum PluckInstrument: String, CaseIterable, Identifiable {
+    case pipa
+    case zhongruan
+    case guzheng
+    case guitar
+    case ukulele
+    case banjo
+
+    var id: String { rawValue }
+
+    /// 乐器名，同时是本地化 key
+    var title: String {
+        switch self {
+        case .pipa: return "琵琶"
+        case .zhongruan: return "中阮"
+        case .guzheng: return "古筝"
+        case .guitar: return "吉他"
+        case .ukulele: return "尤克里里"
+        case .banjo: return "班卓琴"
+        }
+    }
+
+    /// 只有琵琶有端侧声学模型。其余乐器不判门，听到什么就测什么。
+    var usesSoundGate: Bool { self == .pipa }
+
+    /// 空弦，按音高由高到低
+    var strings: [TunerString] {
+        switch self {
+        case .pipa:
+            // 子弦 A3 · 中弦 E3 · 老弦 D3 · 缠弦 A2（D 调，最常用定弦）
+            return [
+                TunerString(displayNote: "A3", traditionalName: "子弦", midi: 57),
+                TunerString(displayNote: "E3", traditionalName: "中弦", midi: 52),
+                TunerString(displayNote: "D3", traditionalName: "老弦", midi: 50),
+                TunerString(displayNote: "A2", traditionalName: "缠弦", midi: 45),
+            ]
+        case .zhongruan:
+            // 四弦五度定弦：G2 · D3 · G3 · D4
+            return [
+                TunerString(displayNote: "D4", traditionalName: "一弦", midi: 62),
+                TunerString(displayNote: "G3", traditionalName: "二弦", midi: 55),
+                TunerString(displayNote: "D3", traditionalName: "三弦", midi: 50),
+                TunerString(displayNote: "G2", traditionalName: "四弦", midi: 43),
+            ]
+        case .guzheng:
+            // 21 弦 D 调五声音阶（宫商角徵羽 = D E F♯ A B），音域 D2 → D6。
+            // 弦序按琴上的叫法：1 弦最高、离弹奏者最近，21 弦最低、在最外侧。
+            // 数组本身仍按音高由高到低，和其它乐器一致，所以 1 弦在前。
+            let midiValues = [86, 83, 81, 78, 76, 74, 71, 69, 66, 64, 62,
+                              59, 57, 54, 52, 50, 47, 45, 42, 40, 38]
+            let noteNames = ["D6", "B5", "A5", "F#5", "E5", "D5", "B4", "A4", "F#4", "E4", "D4",
+                             "B3", "A3", "F#3", "E3", "D3", "B2", "A2", "F#2", "E2", "D2"]
+            return zip(noteNames, midiValues).enumerated().map { index, pair in
+                TunerString(displayNote: pair.0, stringNumber: index + 1, midi: pair.1)
+            }
+        case .guitar:
+            // 标准六弦 E A D G B E。吉他的 1 弦最细最高，和数组的音高顺序一致。
+            return [
+                TunerString(displayNote: "E4", stringNumber: 1, midi: 64),
+                TunerString(displayNote: "B3", stringNumber: 2, midi: 59),
+                TunerString(displayNote: "G3", stringNumber: 3, midi: 55),
+                TunerString(displayNote: "D3", stringNumber: 4, midi: 50),
+                TunerString(displayNote: "A2", stringNumber: 5, midi: 45),
+                TunerString(displayNote: "E2", stringNumber: 6, midi: 40),
+            ]
+        case .ukulele:
+            // 标准 GCEA，4 弦是高的 G4（re-entrant），不是低音 G3。
+            // 按音高排时 4 弦会落在 1 弦之后，所以弦号和数组下标不一一对应。
+            return [
+                TunerString(displayNote: "A4", stringNumber: 1, midi: 69),
+                TunerString(displayNote: "G4", stringNumber: 4, midi: 67),
+                TunerString(displayNote: "E4", stringNumber: 2, midi: 64),
+                TunerString(displayNote: "C4", stringNumber: 3, midi: 60),
+            ]
+        case .banjo:
+            // 五弦班卓琴 Open G：1=D4、2=B3、3=G3、4=D3，5 弦是短的 g4 共鸣弦。
+            // 数组按音高排，所以 5 弦排在最前。
+            return [
+                TunerString(displayNote: "G4", stringNumber: 5, midi: 67),
+                TunerString(displayNote: "D4", stringNumber: 1, midi: 62),
+                TunerString(displayNote: "B3", stringNumber: 2, midi: 59),
+                TunerString(displayNote: "G3", stringNumber: 3, midi: 55),
+                TunerString(displayNote: "D3", stringNumber: 4, midi: 50),
+            ]
+        }
+    }
+
+    /// 定弦概览，给界面状态行用。古筝 21 根弦列不下，只说调式；
+    /// 西方乐器按各自习惯的从低到高顺序写，不按界面的高到低。
+    var tuningSummary: String {
+        switch self {
+        case .guzheng: return L("D 调五声音阶")
+        case .guitar: return "E A D G B E"
+        case .ukulele: return "G C E A"
+        case .banjo: return "G D G B D"
+        default: return strings.reversed().map(\.displayNote).joined(separator: " · ")
+        }
+    }
+}
+
 @MainActor
 class TunerViewModel: ObservableObject {
     // MARK: - Published Properties
@@ -20,10 +152,17 @@ class TunerViewModel: ObservableObject {
     @Published var confidence: Double = 0.0 // 检测置信度
     @Published var waveformData: [Float] = Array(repeating: 0, count: 100) // 波形数据
     @Published var amplitudeLevel: Float = 0.0 // 当前振幅等级（用于可视化）
-    @Published var pipaFilterEnabled: Bool = true // ✅ 琵琶声过滤开关（默认开启；通过 CoreML PipaSoundClassifier 做端侧四分类，门控音高判定）
+    /// 当前乐器。换乐器时把上一件乐器的匹配状态清干净，避免旧弦名残留。
+    @Published var instrument: PluckInstrument = .pipa {
+        didSet {
+            guard instrument != oldValue else { return }
+            resetDisplay()
+            lastDetectionTime = nil
+        }
+    }
     @Published var pipaSoundDetected: Bool = false // ✅ CoreML 判门最新输出（最近一次推理是否判为琵琶），供界面反馈
     @Published var pipaScoreValue: Double = 0.0 // ✅ CoreML 判门最新输出（pipa 概率，平滑后），供界面反馈
-    @Published var pipaGateAvailable: Bool = false // ✅ CoreML 判门是否可用；不可用时界面上明确告诉用户降级为通用模式
+    @Published var pipaGateAvailable: Bool = false // ✅ CoreML 判门是否可用；不可用时琵琶页明确提示「模型未加载，已降级」，其它乐器本来就不判门
 
     // 稳定性控制
     private var stableCount: Int = 0
@@ -60,29 +199,11 @@ class TunerViewModel: ObservableObject {
     /// 分析计数，仅用于诊断日志节流
     private var analysisCounter: Int = 0
 
-    // MARK: - Pipa Standard Tuning
-    struct PipaString {
-        /// 传统单字母音名（a / e / d / A），仅用于与检测结果匹配，勿改
-        let name: String
-        /// 界面显示的科学音名（含八度），如 A3
-        let displayNote: String
-        /// 传统弦名，界面直接显示
-        let traditionalName: String
-        let frequency: Double
-    }
-
-    /// 按音高由高到低排列：子弦最细、音最高，缠弦最粗、音最低。
-    /// 界面从左到右依次渲染，与「子弦、中弦、老弦、缠弦」的传统称谓顺序一致。
-    static let pipaStrings: [PipaString] = [
-        PipaString(name: "a", displayNote: "A3", traditionalName: "子弦", frequency: 220.0),
-        PipaString(name: "e", displayNote: "E3", traditionalName: "中弦", frequency: 164.81),
-        PipaString(name: "d", displayNote: "D3", traditionalName: "老弦", frequency: 146.83),
-        PipaString(name: "A", displayNote: "A2", traditionalName: "缠弦", frequency: 110.0)
-    ]
+    // MARK: - 空弦与匹配
 
     /// 弦匹配结果：命中的弦、按八度校正后的目标频率、以及相对该目标的音分偏差
     private struct StringMatch {
-        let string: PipaString
+        let string: TunerString
         let targetFrequency: Double
         let cents: Double
         let score: Double
@@ -126,11 +247,14 @@ class TunerViewModel: ObservableObject {
 
             // 启动音频输入
             do {
-                try manager.startListening { [weak self] buffer, _ in
+                try await manager.startListening { [weak self] buffer, _ in
                     guard let self = self else { return }
 
-                    // ✅ 判门喂料放在最前（它自带格式适配，即使后续解析失败也不影响判门工作）
-                    self.pipaGate.feed(buffer: buffer)
+                    // ✅ 判门喂料放在最前（它自带格式适配，即使后续解析失败也不影响判门工作）。
+                    // 只有琵琶用得上这个模型，其它乐器不喂，省掉一份端侧推理开销。
+                    if self.instrument.usesSoundGate {
+                        self.pipaGate.feed(buffer: buffer)
+                    }
 
                     // 样本立即拷贝：AVAudioPCMBuffer 只在回调内存活，
                     // 原先把 buffer 带进 Task 晚读属于 use-after-free，改为传副本
@@ -185,14 +309,15 @@ class TunerViewModel: ObservableObject {
 
         let features = dsp.process(buffer: buffer)
 
-        let gatePassed = pipaFilterEnabled ? pipaGate.isPipaRecent(within: gateValidityWindow) : true
+        let usesGate = instrument.usesSoundGate
+        let gatePassed = usesGate ? pipaGate.isPipaRecent(within: gateValidityWindow) : true
         let pipaProb = pipaScoreValue
         let hasSound = features.rms > soundFloor
 
         // 诊断日志（节流到约每秒一条）：真机排障时在 Xcode 控制台即可看完整链路状态
         analysisCounter += 1
         if analysisCounter % 12 == 1 {
-            print("🎚 [Tuner] #\(analysisCounter) rms=\(String(format: "%.4f", features.rms)) gate=\(gatePassed ? "✅" : "❌") pipa=\(String(format: "%.2f", pipaProb)) pitch=\(String(format: "%.1f", features.pitchHz)) filter=\(pipaFilterEnabled ? "on" : "off")")
+            print("🎚 [Tuner] #\(analysisCounter) rms=\(String(format: "%.4f", features.rms)) gate=\(gatePassed ? "✅" : "❌") pipa=\(String(format: "%.2f", pipaProb)) pitch=\(String(format: "%.1f", features.pitchHz)) instrument=\(instrument.rawValue)")
         }
 
         // 1️⃣ 安静：不产生任何反馈，交给显示超时清理
@@ -203,8 +328,9 @@ class TunerViewModel: ObservableObject {
 
         // 2️⃣ 有声但不是琵琶声（判门未过）：提示继续聆听
         guard gatePassed else {
+            let hint = String(format: L("正在聆听…请弹奏%@"), L(instrument.title))
             Task { @MainActor in
-                self.tuningMessage = L("正在聆听…请弹奏琵琶")
+                self.tuningMessage = hint
                 self.checkDisplayTimeout()
             }
             return
@@ -213,12 +339,17 @@ class TunerViewModel: ObservableObject {
         // 3️⃣ 判门通过但测不到音高：与「没听到声音」区分开，便于定位问题
         var detected: Double? = features.pitchHz > 0 ? Double(features.pitchHz) : nil
         if detected == nil {
-            let detector = PitchDetector(sampleRate: lastSampleRate, bufferSize: analysisWindowSize)
+            let detector = PitchDetector(sampleRate: lastSampleRate,
+                                         bufferSize: analysisWindowSize,
+                                         targetFrequencies: instrument.strings.map(\.frequency))
             detected = detector.detectPitch(from: buffer)
         }
         guard let freq = detected else {
+            let detectedHint = String(format: L("已检测到%@声，正在分析音高…"), L(instrument.title))
+            let listeningHint = String(format: L("正在聆听…请弹奏%@"), L(instrument.title))
+            let gateHint = pipaProb >= 0.35 ? detectedHint : listeningHint
             Task { @MainActor in
-                self.tuningMessage = pipaProb >= 0.35 ? L("已检测到琵琶声，正在分析音高…") : L("正在聆听…请弹奏琵琶")
+                self.tuningMessage = gateHint
             }
             return
         }
@@ -240,9 +371,9 @@ class TunerViewModel: ObservableObject {
 
         frequency = detectedFreq
 
-        // 找到最接近的琵琶弦音（含八度容错）
+        // 找到最接近的空弦音（含八度容错）
         guard let match = matchString(for: detectedFreq) else {
-            // 音高落在四弦可解释范围之外：只显示频率，不高亮任何弦
+            // 音高落在当前乐器空弦范围之外：只显示频率，不高亮任何弦
             detectedNote = "—"
             centOffset = 0
             isTuned = false
@@ -251,13 +382,13 @@ class TunerViewModel: ObservableObject {
         }
 
         // 同一根弦连续命中 stableThreshold 次才切换高亮，抑制谐波/八度抖动
-        let stable = match.string.name == lastCandidateName ? stableCount + 1 : 1
+        let stable = match.string.id == lastCandidateName ? stableCount + 1 : 1
         stableCount = stable
-        lastCandidateName = match.string.name
+        lastCandidateName = match.string.id
 
         guard stable >= stableThreshold else { return }
 
-        detectedNote = match.string.name
+        detectedNote = match.string.id
 
         // 计算音分偏差 (cents)
         // cents = 1200 * log2(detectedFreq / targetFreq)
@@ -284,11 +415,11 @@ class TunerViewModel: ObservableObject {
         }
     }
 
-    /// 在四根弦里找最接近的匹配。依次考察原频率、低八度、高八度三种目标：
+    /// 在当前乐器的空弦里找最接近的匹配。依次考察原频率、低八度、高八度三种目标：
     /// 拨弦声谐波丰富，自相关偶发八度误判，八度候选保证误判时仍落到正确的弦上。
     private func matchString(for freq: Double) -> StringMatch? {
         var best: StringMatch?
-        for string in Self.pipaStrings {
+        for string in instrument.strings {
             for multiplier in [1.0, 0.5, 2.0] {
                 let target = string.frequency * multiplier
                 let cents = 1200 * log2(freq / target)

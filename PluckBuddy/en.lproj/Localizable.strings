@@ -274,7 +274,6 @@
 "王晓芳" = "Xiaofang Wang";
 "玩家" = "Player";
 "环境噪声" = "Background Noise";
-"琵琶四弦定音助手" = "Your assistant for tuning the four strings of the Pipa";
 "琵琶声" = "Pipa";
 "琵琶大师" = "Pipa Master";
 "琵琶模式" = "Pipa Mode";
@@ -900,3 +899,21 @@
 "扫得越重，水波越大，单次得分也越高。" = "The heavier the sweep, the larger the ripple and the higher the score.";
 "每次扫弦都得分，力度和方向平衡再加成。" = "Every sweep scores; weight and direction balance add a bonus.";
 "次/秒" = "/s";
+
+/* Smart Tuner - instrument picking and open-string tuning */
+"琵琶" = "Pipa";
+"中阮" = "Zhongruan";
+"吉他" = "Guitar";
+"尤克里里" = "Ukulele";
+"班卓琴" = "Banjo";
+"古筝" = "Guzheng";
+"一弦" = "1st string";
+"二弦" = "2nd string";
+"三弦" = "3rd string";
+"四弦" = "4th string";
+"第%d弦" = "String %d";
+"定弦" = "Tuning";
+"D 调五声音阶" = "D major pentatonic";
+"正在聆听…请弹奏%@" = "Listening… play the %@";
+"已检测到%@声，正在分析音高…" = "Detected %@; analysing pitch…";
+"多乐器空弦定音助手" = "Tune the open strings of six instruments";

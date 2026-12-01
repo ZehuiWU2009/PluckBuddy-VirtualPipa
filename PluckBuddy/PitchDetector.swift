@@ -16,6 +16,9 @@ class PitchDetector {
     // MARK: - Configuration
     private let sampleRate: Double
     private let bufferSize: Int
+    /// 当前乐器的空弦频率。默认是琵琶四弦；调音器换乐器时按当前定弦传进来，
+    /// 否则搜索窗口还锁在琵琶的频率上，别的乐器会取到毫无意义的峰。
+    private let targetFrequencies: [Double]
     
     // MARK: - FFT Setup
     private let fftSetup: vDSP_DFT_Setup
@@ -31,9 +34,12 @@ class PitchDetector {
     private let historySize = 5 // 保存最近 5 次检测结果
     
     // MARK: - Initialization
-    init(sampleRate: Double = 48000.0, bufferSize: Int = 4096) {
+    init(sampleRate: Double = 48000.0,
+         bufferSize: Int = 4096,
+         targetFrequencies: [Double] = [110.0, 146.83, 164.81, 220.0]) {
         self.sampleRate = sampleRate
         self.bufferSize = bufferSize
+        self.targetFrequencies = targetFrequencies
         
         // 计算 log2(bufferSize)
         self.log2n = vDSP_Length(log2(Float(bufferSize)))
@@ -151,14 +157,13 @@ class PitchDetector {
         return window
     }
     
-    /// 找到频谱中的峰值频率（优化版，提高琵琶弦识别准确率）
+    /// 找到频谱中的峰值频率（按当前乐器的空弦设搜索窗口）
     private func findPeakFrequency() -> Double? {
-        // 琵琶四弦标准频率
-        let pipaFreqs = [110.0, 146.83, 164.81, 220.0]
-        
-        // 为每根弦设置搜索窗口（±20Hz，更精确）
-        let searchWindows: [(Double, Double)] = pipaFreqs.map { freq in
-            (freq - 20.0, freq + 20.0)
+        // 为每根空弦设置搜索窗口：低音弦按 ±20Hz，高音弦按 ±5%，
+        // 否则高音弦上 ±20Hz 只有几十音分，弦稍微走音就落在窗口外
+        let searchWindows: [(Double, Double)] = targetFrequencies.map { freq in
+            let span = max(20.0, freq * 0.05)
+            return (freq - span, freq + span)
         }
         
         // 频率分辨率
@@ -228,7 +233,7 @@ class PitchDetector {
     /// 从泛音频率找到基频
     private func findFundamental(from harmonic: Double) -> Double? {
         let freqResolution = sampleRate / Double(bufferSize)
-        let pipaFreqs = [110.0, 146.83, 164.81, 220.0]
+        let pipaFreqs = targetFrequencies
         
         // 尝试除以 2、3 来找基频
         for divisor in 2...3 {
