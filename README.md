@@ -465,6 +465,15 @@ v1.0 through v1.3 were built as the Chinese edition between late September and e
 - The shared readout card was re-laid out into three fixed zones: icon, number and unit. The icon sits left, the number and unit are centred, and the card is narrower at 104 pt. Units stay on one line, so the two-character direction labels no longer wrap on small screens. The timer card, which has no unit, centres its number in the merged zone
 - Every Swift source file now carries an author line with the file's creation date
 
+### v3.8 · One layout for a phone and a tablet (2026-12-01)
+
+- The three practice pages now scale as one system. The top bar, the score card and the readout cards read the horizontal size class once and multiply every font size, spacing and padding by 0.78 on a compact-width phone, leaving 1.0 on a tablet. Until now both devices shared the same absolute point sizes, so on a 393 pt-wide iPhone the title and the tempo crowded each other, the beat dots ran under the time left, and the demonstration animation was partly covered
+- The beat indicator shrinks its layout rather than its drawing. Dot diameter and spacing are both multiplied, and the practice page passes 0.62 of the screen factor. `scaleEffect` was the first attempt and left the original width reserved, which pushed the tempo readout out of the bar
+- The score card is two lines again: star and label on the first, the number alone on the second at 24 pt bold. Both lines are centred, and the number has a fixed minimum width, so the card does not twitch as the score grows from one digit to three. At about 60 pt it clears the bloom on Tremolo Bloom
+- Tremolo Bloom's two readouts got their own zone split — icon 25, number 35, unit 28, against the shared 22 / 32 / 34 — which moves the number 4 pt to the right while keeping the centred layout and the vertical alignment between the two cards. Pluck Run and Sweep Ripple keep the original split untouched
+- The report card no longer floats at the centre of the screen. Its bottom edge is pinned one line below the top of the play area, and the card shrinks proportionally on a short screen, so the confirm button stays mostly above the strings the fingers are still resting on. The height is measured rather than estimated, so a five-line report and a six-line one land the same way
+- Opening the microphone no longer blocks drawing. Setting an audio session active is a synchronous call, and it now runs on a background queue behind a continuation, so the UI keeps rendering while the session configures. The asynchronous `activate()` API would be the natural fit but requires iOS 26, above this project's 17.6 deployment target
+
 ## Known Limitations / To Be Improved
 
 - Classifier precision is still limited by the training data distribution. If the real-device console shows `rms > 0.05` but `pipa < 0.3`, the model's discriminative power is insufficient for the current microphone sound quality, and it needs to be retrained with the Create ML Sound Analysis template (≥ 30 clips of 16 kHz audio per class; a clearly better model can usually be produced within 30 minutes)
@@ -936,6 +945,15 @@ v1.0 到 v1.3 是 2026 年 9 月底到 10 月初以中文版形态走完的四�
 - 导航手势锁加固了。现在铺满全屏，生命周期由明确的事件控制：进 play 立刻锁住，只有点报告确认才解锁。它每 30 毫秒在 common 运行循环模式上复查一次，手指滑动时循环切换模式也不会让手势钻空子；同时接管手势的 delegate 和所有边缘手势识别器，堵住上一版漏掉的多指滑动和报告遮罩下的右滑。左上角返回按钮照旧能用
 - 三页共用的读数卡重新划成三个固定区：图标、数字、单位。图标靠左，数字和单位居中，卡片收窄到 104pt。单位强制单行，小屏上两字的方向标签不再折行；没有单位的计时卡把数字放在合并区正中
 - 所有 Swift 源码文件都补上了带创建日期的署名行
+
+### v3.8 · 手机和平板共用一套版式(2026-12-01)
+
+- 三个练习页现在按同一套系数缩放。顶栏、得分卡和右上读数都只读一次水平尺寸类，在窄屏手机上把所有字号、间距和内边距都乘 0.78，平板上保持 1.0。此前两种设备共用同一组绝对点数，在 393pt 宽的 iPhone 上标题和速度互相挤、拍灯被剩余时间压住、演示动画也被遮掉一角
+- 拍灯缩的是布局而不是画面。圆点直径和间距一起乘系数，练习页传 0.62 倍。先试过 `scaleEffect`，它只缩视觉、仍占着原来的宽度，速度读数被挤出顶栏
+- 得分卡恢复成两行：第一行星标加「得分」，第二行只放数字，字号 24pt 粗体。两行居中，数字给了固定的最小宽度，分数从一位涨到三位时卡片不会左右抽动。整卡约 60pt，不再压住轮指的花
+- 轮指的两张读数单独用了一套分区：图标 25、数字 35、单位 28，共用的那套是 22 / 32 / 34。数字因此右移 4pt，但仍留在居中排版里，两张卡的数字与单位依然上下对齐。弹挑和扫弦保持原来的分区不动
+- 报告卡不再浮在屏幕正中。底边钉在演奏区上沿再往下一行，屏幕矮时整卡按比例收小，确认按钮大部分留在手指仍在的琴弦区之上。卡高是量出来的而不是估的，五行和六行的报告落点一致
+- 开麦克风不再卡住画面。把音频会话设为活动是同步调用，现在放到后台队列上、用 continuation 等它完成，界面在会话配置期间继续刷新。异步的 `activate()` 本是最合适的接口，但它要 iOS 26，高于本工程 17.6 的部署目标
 
 ## 已知限制 / 待改进
 

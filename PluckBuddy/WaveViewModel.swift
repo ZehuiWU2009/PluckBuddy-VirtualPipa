@@ -193,7 +193,7 @@ class WaveViewModel: ObservableObject {
             }
 
             do {
-                try manager.startListening { [weak self] buffer, _ in
+                try await manager.startListening { [weak self] buffer, _ in
                     guard let self = self,
                           let detector = self.sweepDetector else { return }
                     _ = detector.detectSweep(from: buffer)

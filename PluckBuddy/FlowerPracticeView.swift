@@ -15,6 +15,8 @@ struct FlowerPracticeView: View {
     @StateObject private var synth = DemoPluckSynth()
     @StateObject private var video = DemoVideoController()
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var uiScale: CGFloat { AdaptiveLayout.scale(for: sizeClass) }
 
     /// 演示 / 弹拨两种体验。进模块先停在演示，播完弹框询问，不再有手动切换。
     @State private var mode: Int = 0
@@ -211,32 +213,36 @@ struct FlowerPracticeView: View {
                     // 右上只放计数类读数（轮指 / 序列）。速度、均值、均匀度已经由
                     // 下方的 metricStrip 承载，这里不再重复一遍——同一个数字出现两次，
                     // 既占地方又让人分不清哪个才是当前值。
-                    VStack(alignment: .trailing, spacing: 5) {
+                    VStack(alignment: .trailing, spacing: 5 * uiScale) {
+                        // 这两张卡的单位短，用 tunedZones 把图标区和单位区重新分一下，
+                        // 数字位置更居中；数字/单位仍在各自分区里居中，两张卡上下对齐。
                         DataBadge(icon: "hand.tap.fill",
-                                  value: "\(viewModel.rollCount)", unit: L("次"), color: .pink)
+                                  value: "\(viewModel.rollCount)", unit: L("次"), color: .pink,
+                                  tunedZones: true)
                         DataBadge(icon: "rectangle.3.group",
-                                  value: "\(viewModel.sequenceCount)", unit: L("序列"), color: .purple)
+                                  value: "\(viewModel.sequenceCount)", unit: L("序列"), color: .purple,
+                                  tunedZones: true)
                     }
                 }
-                .padding(10)
+                .padding(10 * uiScale)
 
                 Spacer()
 
                 // 底部提示语：音符 + 实时反馈，和「弹挑跑步」同一个位置、同一种材质。
                 if !viewModel.statusMessage.isEmpty && !isShowingSummary {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 5 * uiScale) {
                         Image(systemName: "music.note")
-                            .font(.caption2)
+                            .font(.system(size: 11 * uiScale))
                         Text(statusTipText)
-                            .font(.caption)
+                            .font(.system(size: 12 * uiScale))
                             .fontWeight(.medium)
                     }
                     .foregroundStyle(.primary)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 11 * uiScale)
+                    .padding(.vertical, 6 * uiScale)
                     .background(.ultraThinMaterial)
                     .clipShape(Capsule())
-                    .padding(.bottom, 10)
+                    .padding(.bottom, 10 * uiScale)
                 }
             }
         }

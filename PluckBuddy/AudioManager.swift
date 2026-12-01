@@ -69,26 +69,44 @@ class AudioManager: NSObject, ObservableObject {
     }
     
     // MARK: - Audio Session Setup
-    func setupAudioSession() throws {
-        let session = AVAudioSession.sharedInstance()
-        // ✨ 使用 .playAndRecord 允许同时播放节拍器和录音
-        // ✨ 添加 .mixWithOthers 允许与其他音频混合
-        // ✨ 添加 .defaultToSpeaker 让声音从扬声器播放
-        try session.setCategory(.playAndRecord, mode: .measurement, options: [.mixWithOthers, .defaultToSpeaker])
-        // ✨ 设置首选采样率为 48000 Hz（统一采样率）
-        try session.setPreferredSampleRate(48000.0)
-        try session.setActive(true)
+    /// 音频会话配置必须在后台线程做：setActive(_:) 是同步阻塞 API，
+    /// 从主 actor 调用会卡住 UI（Xcode 会警告改用异步 activate/deactivate）。
+    /// 但异步 activate() 要 iOS 26+，本工程部署目标是 17.6，所以用
+    /// nonisolated + 后台队列 + continuation 等价实现：既不占主线程，
+    /// 又能 await 到配置完成后才继续安装 tap / 启动引擎。
+    func setupAudioSession() async throws {
+        try await Self.configureSessionOnBackgroundQueue()
+        let sampleRate = AVAudioSession.sharedInstance().sampleRate
         print("✅ 音频会话已配置为播放+录音模式")
-        print("   采样率: \(session.sampleRate) Hz")
+        print("   采样率: \(sampleRate) Hz")
     }
-    
+
+    nonisolated private static func configureSessionOnBackgroundQueue() async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let session = AVAudioSession.sharedInstance()
+                    // .playAndRecord 允许同时播放节拍器和录音
+                    // .mixWithOthers 与其他音频混合，.defaultToSpeaker 走扬声器
+                    try session.setCategory(.playAndRecord, mode: .measurement,
+                                            options: [.mixWithOthers, .defaultToSpeaker])
+                    try session.setPreferredSampleRate(48000.0)
+                    try session.setActive(true)
+                    continuation.resume()
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
     // MARK: - Start Listening
-    func startListening(onBufferReceived: @escaping (AVAudioPCMBuffer, AVAudioTime) -> Void) throws {
+    func startListening(onBufferReceived: @escaping (AVAudioPCMBuffer, AVAudioTime) -> Void) async throws {
         guard hasPermission else {
             throw AudioError.noPermission
         }
-        
-        try setupAudioSession()
+
+        try await setupAudioSession()
         
         // 初始化 Audio Engine
         audioEngine = AVAudioEngine()
@@ -125,8 +143,23 @@ class AudioManager: NSObject, ObservableObject {
         audioEngine = nil
         inputNode = nil
         isListening = false
-        
-        try? AVAudioSession.sharedInstance().setActive(false)
+
+        // 停用同样不在主线程做同步 setActive。fire-and-forget：停引擎后
+        // 无需等待会话释放，用 continuation 包一层只是为了复用后台队列路径。
+        Task { try? await Self.deactivateSessionOnBackgroundQueue() }
+    }
+
+    nonisolated private static func deactivateSessionOnBackgroundQueue() async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    try AVAudioSession.sharedInstance().setActive(false)
+                    continuation.resume()
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
     }
     
     // MARK: - Error Types

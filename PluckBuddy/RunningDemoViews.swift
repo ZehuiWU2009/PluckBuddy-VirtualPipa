@@ -399,24 +399,27 @@ final class DemoVideoController: ObservableObject {
 /// 换成裸的 AVPlayerLayer（不接收触摸），播放/暂停只剩界面上那一个按钮。
 struct DemoVideoView: View {
     @ObservedObject var controller: DemoVideoController
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var s: CGFloat { AdaptiveLayout.scale(for: sizeClass) }
 
     var body: some View {
         ZStack {
             if let player = controller.player {
                 DemoVideoSurface(player: player)
             } else if controller.loadFailed {
-                VStack(spacing: 10) {
+                // 视频缺失占位：窄屏等比缩小，别让提示卡吃掉下半动画空间。
+                VStack(spacing: 10 * s) {
                     Image(systemName: "film.stack")
-                        .font(.system(size: 40))
+                        .font(.system(size: 40 * s))
                         .foregroundStyle(.secondary)
                     Text("Performance video")
-                        .font(.headline)
+                        .font(.system(size: 17 * s, weight: .semibold))
                     Text("Add pipa_performance.mp4 to the app bundle")
-                        .font(.caption)
+                        .font(.system(size: 12 * s))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
-                .padding()
+                .padding(16 * s)
             } else {
                 ProgressView()
             }

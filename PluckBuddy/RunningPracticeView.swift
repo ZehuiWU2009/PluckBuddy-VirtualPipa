@@ -8,6 +8,15 @@
 import SwiftUI
 import Lottie  // Lottie 动画支持
 
+/// 屏幕尺寸自适应系数。三页共用组件统一读它：iPhone（compact）整体缩到 0.78，
+/// iPad（regular）保持 1.0。字号、间距、徽章尺寸都乘这个系数，
+/// 避免同一套绝对 pt 在 393pt 宽的 iPhone 上把顶栏文字挤掉、浮层压住动画。
+enum AdaptiveLayout {
+    static func scale(for sizeClass: UserInterfaceSizeClass?) -> CGFloat {
+        sizeClass == .compact ? 0.78 : 1.0
+    }
+}
+
 struct RunningPracticeView: View {
     @StateObject private var viewModel = RunningViewModel()
     @StateObject private var synth = DemoPluckSynth()
@@ -27,6 +36,8 @@ struct RunningPracticeView: View {
     @State private var enterPlayAfterSettings = false
     /// 报告弹框的「确认」要退回主菜单，走导航栈自带的 dismiss。
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var uiScale: CGFloat { AdaptiveLayout.scale(for: sizeClass) }
 
     var body: some View {
         ZStack {
@@ -286,7 +297,7 @@ struct RunningPracticeView: View {
                     Spacer()
 
                     // 右上：速度 / 稳定性 / 计时
-                    VStack(alignment: .trailing, spacing: 5) {
+                    VStack(alignment: .trailing, spacing: 5 * uiScale) {
                         DataBadge(icon: "speedometer",
                                   value: bpmText,
                                   unit: bpmUnit, color: .blue)
@@ -298,25 +309,25 @@ struct RunningPracticeView: View {
                                   unit: "", color: .orange)
                     }
                 }
-                .padding(10)
+                .padding(10 * uiScale)
                 Spacer()
 
                 // 底部提示语：音符 + 实时反馈（如"试着保持匀速弹奏 (可以快一点)"）。
                 // 浅色材质胶囊，居中悬浮在跑道下方；文字来自 ViewModel 的 statusMessage。
                 if !viewModel.statusMessage.isEmpty && !isShowingSummary {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 5 * uiScale) {
                         Image(systemName: "music.note")
-                            .font(.caption2)
+                            .font(.system(size: 11 * uiScale))
                         Text(statusTipText)
-                            .font(.caption)
+                            .font(.system(size: 12 * uiScale))
                             .fontWeight(.medium)
                     }
                     .foregroundStyle(.primary)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 11 * uiScale)
+                    .padding(.vertical, 6 * uiScale)
                     .background(.ultraThinMaterial)
                     .clipShape(Capsule())
-                    .padding(.bottom, 10)
+                    .padding(.bottom, 10 * uiScale)
                 }
             }
 
@@ -592,6 +603,14 @@ struct DemoPlayHint: View {
     }
 }
 
+/// 量一次报告卡的实际高度，用来决定它要不要在矮屏上收一点。
+private struct ReportCardHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 // MARK: - 练习报告弹框
 
 /// 练习到点的报告弹框。「弹挑跑步」用蓝青、「轮指花开」用粉紫，版式完全一样，
@@ -604,72 +623,115 @@ struct PracticeReportCard: View {
     let icon: String
     let onConfirm: () -> Void
 
+    /// 下半演奏区大约占整页高度的比例。
+    /// 卡片不再整屏居中，而是贴着演奏区上沿往上抬：底边压进演奏区约一行（30pt），
+    /// 确认按钮大部分在琴弦区之上，手指收势时不容易正好按到；同时卡片还留在
+    /// 页面中部，不会挤到屏幕顶上去。屏幕矮的时候按比例收一点，保证顶边不贴顶。
+    private let playAreaRatio: CGFloat = 0.53
+    /// 卡片底边压进演奏区的深度。留一点重叠比整张卡都吊在上面自然。
+    private let overlapIntoPlayArea: CGFloat = 30
+
+    /// 先按五行数据的高度起算，测到真实高度后再校正，避免弹出瞬间跳一下。
+    @State private var cardHeight: CGFloat = 330
+
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.35)
-                .ignoresSafeArea()
-                .transition(.opacity)
+        GeometryReader { geo in
+            // 卡片底边的落点：演奏区上沿再往下 30pt。
+            let cardBottom = geo.size.height * (1 - playAreaRatio) + overlapIntoPlayArea
+            let scale = min(1, (cardBottom - 16) / cardHeight)
 
-            VStack(spacing: 16) {
-                ZStack {
-                    Circle()
-                        .fill(LinearGradient(colors: [accentStart, accentEnd],
-                                             startPoint: .topLeading,
-                                             endPoint: .bottomTrailing))
-                        .frame(width: 54, height: 54)
-                        .shadow(color: accentStart.opacity(0.35), radius: 10, y: 4)
-                    Image(systemName: icon)
-                        .font(.system(size: 23, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
+            ZStack {
+                Color.black.opacity(0.35)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
 
-                Text(L("练习报告"))
-                    .font(.headline)
-
-                // 每行一条数据，等宽数字对齐；靠左排，读起来像一张小成绩单。
-                VStack(alignment: .leading, spacing: 7) {
-                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                            .font(.subheadline)
-                            .monospacedDigit()
-                            .foregroundStyle(.primary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity)
-                .background(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                Button(action: onConfirm) {
-                    Text(L("确认"))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                VStack(spacing: 0) {
+                    // 上面的空白把卡片按到 cardBottom 这条线上。
+                    Spacer(minLength: 0)
+                    card
+                        // 先按理想高度排版，再整体缩放：缩放后放进等高的框里，
+                        // 卡片不会被压扁，测到的高度也不会跟着变。
+                        .fixedSize(horizontal: false, vertical: true)
                         .background(
-                            LinearGradient(colors: [accentStart, accentEnd],
-                                           startPoint: .leading,
-                                           endPoint: .trailing)
+                            GeometryReader { proxy in
+                                Color.clear
+                                    .preference(key: ReportCardHeightKey.self, value: proxy.size.height)
+                            }
                         )
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .scaleEffect(scale)
+                        .frame(height: cardHeight * scale)
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    // 底部占位：从卡片底边一直铺到屏幕底部。
+                    Color.clear
+                        .frame(height: max(0, geo.size.height - cardBottom))
                 }
-                .buttonStyle(.plain)
-                .padding(.top, 2)
             }
-            .padding(22)
-            .frame(maxWidth: 320)
-            .background(.regularMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: 22))
-            .overlay(
-                RoundedRectangle(cornerRadius: 22)
-                    .stroke(.white.opacity(0.18), lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.22), radius: 24, y: 10)
-            .padding(.horizontal, 40)
-            .transition(.scale(scale: 0.9).combined(with: .opacity))
+            .onPreferenceChange(ReportCardHeightKey.self) { height in
+                if abs(height - cardHeight) > 0.5 { cardHeight = height }
+            }
         }
+    }
+
+    /// 卡片本体。位置由外层的占位块决定，这里只管自己的排版。
+    private var card: some View {
+        VStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .fill(LinearGradient(colors: [accentStart, accentEnd],
+                                         startPoint: .topLeading,
+                                         endPoint: .bottomTrailing))
+                    .frame(width: 54, height: 54)
+                    .shadow(color: accentStart.opacity(0.35), radius: 10, y: 4)
+                Image(systemName: icon)
+                    .font(.system(size: 23, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+
+            Text(L("练习报告"))
+                .font(.headline)
+
+            // 每行一条数据，等宽数字对齐；靠左排，读起来像一张小成绩单。
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    Text(line)
+                        .font(.subheadline)
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .background(.ultraThinMaterial)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+
+            Button(action: onConfirm) {
+                Text(L("确认"))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(
+                        LinearGradient(colors: [accentStart, accentEnd],
+                                       startPoint: .leading,
+                                       endPoint: .trailing)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 2)
+        }
+        .padding(22)
+        .frame(maxWidth: 320)
+        .background(.regularMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22)
+                .stroke(.white.opacity(0.18), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.22), radius: 24, y: 10)
+        .padding(.horizontal, 40)
     }
 
     /// 把 generateSummary() 的多行总结拆成正文行：去掉首行"练习结束！"——
@@ -695,6 +757,10 @@ struct TopControlBar: View {
     let metronomeIsPlaying: Bool
     let onMetronomeToggle: () -> Void
 
+    // 屏幕分档：iPhone 缩小字号与间距，iPad 保持原来的绝对尺寸。
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var s: CGFloat { AdaptiveLayout.scale(for: sizeClass) }
+
     // 计算剩余时间
     private var remainingTime: TimeInterval {
         max(0, targetDuration - elapsedTime)
@@ -708,83 +774,81 @@ struct TopControlBar: View {
     }
     
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 16 * s) {
             // 设置按钮（仅在未开始时显示）
             if canEditSettings {
                 Button(action: onSettingsTapped) {
                     Image(systemName: "gearshape.fill")
-                        .font(.title2)
+                        .font(.system(size: 22 * s, weight: .regular))
                         .foregroundStyle(.blue)
                 }
                 .buttonStyle(.plain)
             }
-            
+
             // BPM 目标显示（只读，无调整按钮）
-            HStack(spacing: 8) {
+            HStack(spacing: 8 * s) {
                 Image(systemName: "target")
                     .foregroundStyle(.orange)
-                    .font(.title3)
-                
-                VStack(alignment: .leading, spacing: 2) {
-                        Text(L("目标速度"))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    
-                    HStack(spacing: 4) {
+                    .font(.system(size: 20 * s, weight: .regular))
+
+                VStack(alignment: .leading, spacing: 2 * s) {
+                    Text(L("目标速度"))
+                        .font(.system(size: 11 * s))
+                        .foregroundStyle(.secondary)
+
+                    HStack(spacing: 4 * s) {
                         Text("\(Int(targetBPM))")
-                            .font(.title3)
-                            .fontWeight(.bold)
+                            .font(.system(size: 20 * s, weight: .bold))
                             .monospacedDigit()
-                            .frame(minWidth: 50, alignment: .center)
-                        
+                            .frame(minWidth: 50 * s, alignment: .center)
+
                         Text("BPM")
-                            .font(.caption)
+                            .font(.system(size: 12 * s))
                             .foregroundStyle(.secondary)
                     }
                 }
             }
-            
-            Spacer()
+
+            Spacer(minLength: 4 * s)
 
             // 节拍器：4 个拍点轮流动 + 播放/暂停，内联在这一行。
-            HStack(spacing: 8) {
+            HStack(spacing: 8 * s) {
                 BeatIndicatorView(
                     currentBeat: metronomeCurrentBeat,
                     totalBeats: metronomeTotalBeats,
-                    isPlaying: metronomeIsPlaying
+                    isPlaying: metronomeIsPlaying,
+                    layoutScale: 0.62 * s
                 )
-                .scaleEffect(0.62)
 
                 Button(action: onMetronomeToggle) {
                     Image(systemName: metronomeIsPlaying ? "pause.fill" : "play.fill")
-                        .font(.caption.weight(.bold))
+                        .font(.system(size: 12 * s, weight: .bold))
                         .foregroundStyle(.white)
-                        .frame(width: 26, height: 26)
+                        .frame(width: 26 * s, height: 26 * s)
                         .background(metronomeIsPlaying ? Color.orange : Color.green, in: Circle())
                 }
                 .buttonStyle(.plain)
             }
 
             // 剩余时间显示
-            HStack(spacing: 8) {
+            HStack(spacing: 8 * s) {
                 Image(systemName: "timer")
                     .foregroundStyle(.blue)
-                    .font(.title3)
-                
-                VStack(alignment: .center, spacing: 2) {
+                    .font(.system(size: 20 * s, weight: .regular))
+
+                VStack(alignment: .center, spacing: 2 * s) {
                     Text(L("剩余时间"))
-                        .font(.caption2)
+                        .font(.system(size: 11 * s))
                         .foregroundStyle(.secondary)
                     Text(formatTime(remainingTime))
-                        .font(.title3)
-                        .fontWeight(.bold)
+                        .font(.system(size: 20 * s, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(remainingTime < 5 ? .red : .primary)
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 16 * s)
+        .padding(.vertical, 8 * s)
         .background(.ultraThinMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
@@ -1024,35 +1088,47 @@ struct MovingTrackView: View {
 }
 
 // MARK: - Score Badge（左上得分卡 - 三个练习模块共用）
-/// 三个练习模块左上角的得分读数都走这里，保证位置、字号、材质完全一致：
-/// 星星 .title2 + "得分"小字 + .title 粗体数字。数字用等宽，跳动时宽度不抖。
-/// 分数是整页唯一的成绩读数，字号必须比工具栏的目标速度（.title3）大一档。
+/// 三个练习模块左上角的得分读数都走这里，保证位置、字号、材质完全一致。
+/// 星星、文字标签和数字排在同一行，卡片高度从两行压到一行，窄屏时不会压住花朵或跑步动画。
+/// 数字用等宽，跳动时宽度不抖；卡片只按内容取宽，不给分数预留多余空位。
 struct ScoreBadge: View {
     let score: Int
 
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "star.fill")
-                .font(.title2)
-                .foregroundStyle(.yellow)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var s: CGFloat { AdaptiveLayout.scale(for: sizeClass) }
 
-            VStack(alignment: .leading, spacing: 2) {
+    var body: some View {
+        // 星标和「得分」并排成小标题占一行，分数单独占第二行且保持大字号。
+        // 两行都按卡片中轴居中，分数居中后读数更稳，不会贴着左内边。
+        // 卡宽仍由这两行里较宽的一行决定，比原来星标在左、文字成块时窄得多。
+        VStack(alignment: .center, spacing: 1 * s) {
+            HStack(spacing: 3 * s) {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 10 * s, weight: .regular))
+                    .foregroundStyle(.yellow)
+
                 Text(L("得分"))
-                    .font(.caption)
+                    .font(.system(size: 10 * s))
                     .foregroundStyle(.secondary)
-                Text("\(score)")
-                    .font(.title)
-                    .fontWeight(.bold)
-                    .monospacedDigit()
-                    .foregroundStyle(.primary)
             }
+
+            Text("\(score)")
+                .font(.system(size: 24 * s, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(.primary)
+                // 固定三位数的宽度，分数从 1 位变到 3 位时卡片不会左右抽动。
+                .frame(minWidth: 44 * s)
+                .multilineTextAlignment(.center)
         }
-        .padding(12)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 8 * s)
+        .padding(.vertical, 5 * s)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12 * s, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 12 * s, style: .continuous)
                 .stroke(.white.opacity(0.45), lineWidth: 0.5)
         )
+        .fixedSize()
+        .accessibilityLabel(Text("\(L("得分")) \(score)"))
     }
 }
 
@@ -1063,48 +1139,56 @@ struct DataBadge: View {
     let unit: String
     let color: Color
 
+    /// 轮指页的两个读数（次 / 序列）单位较窄，用一组重新分配过的分区宽度：
+    /// 图标区加宽、单位区收窄，数字整体右移 4pt，不再贴着图标。
+    /// 弹挑、扫弦的读数保持原来的分区，视觉完全不变。
+    var tunedZones: Bool = false
+
     /// 三页右上读数共用一张卡：卡片宽度固定，三页胶囊边缘天然对齐。
     /// 内容划成三块区域，宽度相加正好铺满卡片：图标区靠左、数字区居中、单位区居中。
+    /// 数字和单位各自在固定分区里居中，所以同一列的多张卡数字、单位天然上下对齐。
     /// 没有单位时（计时卡）把数字区和单位区并成一块，数字居中。
-    private static let cardWidth: CGFloat = 104
-    private static let iconZone: CGFloat = 22
-    private static let valueZone: CGFloat = 32
-    private static let unitZone: CGFloat = 34
+    /// 所有宽度与字号乘以屏幕系数，iPhone 上整卡等比缩小，不挤占动画区。
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var s: CGFloat { AdaptiveLayout.scale(for: sizeClass) }
+
+    private var cardWidth: CGFloat { 104 * s }
+    private var iconZone: CGFloat { (tunedZones ? 25 : 22) * s }
+    private var valueZone: CGFloat { (tunedZones ? 35 : 32) * s }
+    private var unitZone: CGFloat { (tunedZones ? 28 : 34) * s }
 
     var body: some View {
         HStack(spacing: 0) {
             Image(systemName: icon)
-                .font(.subheadline)
+                .font(.system(size: 15 * s, weight: .regular))
                 .foregroundStyle(color)
-                .frame(width: Self.iconZone, alignment: .leading)
+                .frame(width: iconZone, alignment: .leading)
 
             if unit.isEmpty {
                 // 无单位：数字和单位并成一个区，按单位区的居中口径摆放。
                 Text(value)
-                    .font(.subheadline)
-                    .fontWeight(.bold)
+                    .font(.system(size: 15 * s, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
-                    .frame(width: Self.valueZone + Self.unitZone, alignment: .center)
+                    .frame(width: valueZone + unitZone, alignment: .center)
             } else {
                 Text(value)
-                    .font(.subheadline)
-                    .fontWeight(.bold)
+                    .font(.system(size: 15 * s, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
-                    .frame(width: Self.valueZone, alignment: .center)
+                    .frame(width: valueZone, alignment: .center)
 
                 Text(unit)
-                    .font(.caption)
+                    .font(.system(size: 12 * s))
                     .foregroundStyle(.secondary)
-                    .frame(width: Self.unitZone, alignment: .center)
+                    .frame(width: unitZone, alignment: .center)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .frame(width: Self.cardWidth, alignment: .leading)
+        .padding(.horizontal, 8 * s)
+        .padding(.vertical, 6 * s)
+        .frame(width: cardWidth, alignment: .leading)
         // 早先是 40% 黑底 + 默认黑字：深色胶囊上压黑字，落在浅蓝渐变里几乎读不出来。
         // 改成和左上得分卡同一套浅色材质，文字回到 .primary，强调色只留给图标，
         // 整页的读数就统一成"浅色磨砂胶囊 + 彩色图标"一种语言。

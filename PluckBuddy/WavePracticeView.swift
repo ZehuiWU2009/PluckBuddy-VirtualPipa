@@ -15,6 +15,8 @@ struct WavePracticeView: View {
     @StateObject private var synth = DemoPluckSynth()
     @StateObject private var video = DemoVideoController()
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var uiScale: CGFloat { AdaptiveLayout.scale(for: sizeClass) }
 
     /// 演示 / 扫弦两种体验。进模块先停在演示，播完弹框询问，不再有手动切换。
     @State private var mode: Int = 0
@@ -188,7 +190,7 @@ struct WavePracticeView: View {
 
                     // 右上只放计数类读数（总计 / 向上 / 向下）。力度、方向平衡已经由
                     // 下方的 metricStrip 进度条承载，这里不再重复一遍。
-                    VStack(alignment: .trailing, spacing: 5) {
+                    VStack(alignment: .trailing, spacing: 5 * uiScale) {
                         DataBadge(icon: "waveform",
                                   value: "\(viewModel.sweepCount)", unit: L("次"), color: WavePalette.deep)
                         DataBadge(icon: "arrow.up",
@@ -197,24 +199,24 @@ struct WavePracticeView: View {
                                   value: "\(viewModel.downCount)", unit: L("向下"), color: WavePalette.spray)
                     }
                 }
-                .padding(10)
+                .padding(10 * uiScale)
 
                 Spacer()
 
                 if !viewModel.statusMessage.isEmpty && !isShowingSummary {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 5 * uiScale) {
                         Image(systemName: "water.waves")
-                            .font(.caption2)
+                            .font(.system(size: 11 * uiScale))
                         Text(statusTipText)
-                            .font(.caption)
+                            .font(.system(size: 12 * uiScale))
                             .fontWeight(.medium)
                     }
                     .foregroundStyle(.primary)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 11 * uiScale)
+                    .padding(.vertical, 6 * uiScale)
                     .background(.ultraThinMaterial)
                     .clipShape(Capsule())
-                    .padding(.bottom, 10)
+                    .padding(.bottom, 10 * uiScale)
                 }
             }
         }

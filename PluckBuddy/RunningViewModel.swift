@@ -286,7 +286,7 @@ class RunningViewModel: ObservableObject {
             // 启动音频监听
             do {
                 print("🎧 启动音频监听...")
-                try manager.startListening { [weak self] buffer, _ in
+                try await manager.startListening { [weak self] buffer, _ in
                     guard let self = self,
                           let detector = self.rhythmDetector else { return }
                     

@@ -67,16 +67,19 @@ struct BeatIndicatorView: View {
     let currentBeat: Int
     let totalBeats: Int
     let isPlaying: Bool
-    
+    /// 真实布局缩放：圆点直径和间距都乘它。scaleEffect 只缩视觉不改占位，
+    /// 在窄屏顶栏里会白白占满宽度，所以练习页传 0.62×屏幕系数，独立节拍器页用默认 1。
+    var layoutScale: CGFloat = 1.0
+
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 8 * layoutScale) {
             ForEach(1...totalBeats, id: \.self) { beat in
                 Circle()
                     .fill(beatColor(for: beat))
-                    .frame(width: 16, height: 16)
+                    .frame(width: 16 * layoutScale, height: 16 * layoutScale)
                     .shadow(
                         color: beatColor(for: beat).opacity(0.5),
-                        radius: currentBeat == beat && isPlaying ? 6 : 0
+                        radius: (currentBeat == beat && isPlaying ? 6 : 0) * layoutScale
                     )
                     .scaleEffect(currentBeat == beat && isPlaying ? 1.2 : 1.0)
                     .animation(.spring(response: 0.2), value: currentBeat)
