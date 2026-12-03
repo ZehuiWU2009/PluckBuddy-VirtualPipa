@@ -12,17 +12,17 @@
 "15 分钟" = "15 min";
 "15分钟" = "15 min";
 "1分钟" = "1 min";
-"子弦" = "Zi string";
+"子弦" = "Zi";
 "20 分钟" = "20 min";
-"中弦" = "Zhong string";
+"中弦" = "Zhong";
 "3 分钟" = "3 min";
 "30 分钟" = "30 min";
 "30分钟" = "30 min";
 "30秒" = "30 s";
 "3分钟" = "3 min";
 "3天前上传" = "Uploaded 3 days ago";
-"老弦" = "Lao string";
-"缠弦" = "Chan string";
+"老弦" = "Lao";
+"缠弦" = "Chan";
 "5 分钟" = "5 min";
 "5分钟" = "5 min";
 "60分钟" = "60 min";
@@ -340,7 +340,7 @@
 "评论功能在线版本中可用" = "Comments are available in the online version";
 "详细评估" = "Detailed Evaluation";
 "语言" = "Language";
-"请依次调整每根弦" = "Adjust each string one by one";
+"请依次调整%@的每根弦" = "Tune each %@ string in turn";
 "请开始弹奏" = "Please start playing";
 "请弹奏琴弦" = "Please pluck a string";
 "调整虎口打开程度" = "Adjust how far the tiger mouth opens";
@@ -902,11 +902,11 @@
 
 /* Smart Tuner - instrument picking and open-string tuning */
 "琵琶" = "Pipa";
-"中阮" = "Zhongruan";
+"中阮" = "Ruan";
 "吉他" = "Guitar";
 "尤克里里" = "Ukulele";
 "班卓琴" = "Banjo";
-"古筝" = "Guzheng";
+"柳琴" = "Liuqin";
 "一弦" = "1st string";
 "二弦" = "2nd string";
 "三弦" = "3rd string";
@@ -916,4 +916,12 @@
 "D 调五声音阶" = "D major pentatonic";
 "正在聆听…请弹奏%@" = "Listening… play the %@";
 "已检测到%@声，正在分析音高…" = "Detected %@; analysing pitch…";
-"多乐器空弦定音助手" = "Tune the open strings of six instruments";
+"弹拨乐器空弦定音助手" = "Tune the open strings of plucked instruments";
+"古筝" = "Guzheng";
+"曼陀林" = "Mandolin";
+"D 调五声音阶 · 21 弦" = "D pentatonic · 21 strings";
+"G D A E · 双弦" = "G D A E · paired courses";
+"左右滑动查看 21 根弦" = "Swipe for all 21 strings";
+"每组为双弦同音" = "Each course is a unison pair";
+"高音弦" = "re-entrant high string";
+"短共鸣弦" = "short drone string";

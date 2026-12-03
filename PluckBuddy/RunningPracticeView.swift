@@ -630,14 +630,18 @@ struct PracticeReportCard: View {
     private let playAreaRatio: CGFloat = 0.53
     /// 卡片底边压进演奏区的深度。留一点重叠比整张卡都吊在上面自然。
     private let overlapIntoPlayArea: CGFloat = 30
+    /// 卡片整体再下移的量。88pt 会压到琴弦动画，收在 66pt：
+    /// 卡顶比原位低约三行，又不至于盖住演奏区的动作。
+    private let verticalNudge: CGFloat = 66
 
     /// 先按五行数据的高度起算，测到真实高度后再校正，避免弹出瞬间跳一下。
     @State private var cardHeight: CGFloat = 330
 
     var body: some View {
         GeometryReader { geo in
-            // 卡片底边的落点：演奏区上沿再往下 30pt。
-            let cardBottom = geo.size.height * (1 - playAreaRatio) + overlapIntoPlayArea
+            // 卡片底边的落点：演奏区上沿再往下 30pt，整体再下移一行。
+            let cardBottom = geo.size.height * (1 - playAreaRatio)
+                + overlapIntoPlayArea + verticalNudge
             let scale = min(1, (cardBottom - 16) / cardHeight)
 
             ZStack {

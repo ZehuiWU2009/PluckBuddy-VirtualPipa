@@ -15,8 +15,7 @@ import Combine
 struct TunerString: Identifiable {
     /// 界面显示的音名，如 A3
     let displayNote: String
-    /// 传统弦名。琵琶用「子弦 / 中弦 / 老弦 / 缠弦」，中阮用「一弦…四弦」；
-    /// 吉他、尤克里里、班卓琴和古筝按弦号显示，走 stringNumber。
+    /// 传统弦名。琵琶用「子弦 / 中弦 / 老弦 / 缠弦」；其余乐器按弦号显示，走 stringNumber。
     let traditionalName: String
     /// 编号弦的序号（1 起）；有值时界面按「第 N 弦」显示，不读 traditionalName
     let stringNumber: Int?
@@ -40,13 +39,17 @@ struct TunerString: Identifiable {
     }
 }
 
-/// 调音器支持的乐器。空弦一律按音高从高到低排列，界面就按这个顺序摆放。
+/// 调音器支持的乐器。琵琶按传统弦名的高到低排列；中阮、柳琴、吉他、古筝、曼陀林
+/// 按弦号 1、2、3… 排列；尤克里里和班卓琴也按弦号排列（回绕弦/短共鸣弦因此留在末尾），
+/// 界面直接按这个顺序摆放，不做音高重排。
 enum PluckInstrument: String, CaseIterable, Identifiable {
     case pipa
     case zhongruan
+    case liuqin
     case guzheng
     case guitar
     case ukulele
+    case mandolin
     case banjo
 
     var id: String { rawValue }
@@ -56,17 +59,20 @@ enum PluckInstrument: String, CaseIterable, Identifiable {
         switch self {
         case .pipa: return "琵琶"
         case .zhongruan: return "中阮"
+        case .liuqin: return "柳琴"
         case .guzheng: return "古筝"
         case .guitar: return "吉他"
         case .ukulele: return "尤克里里"
+        case .mandolin: return "曼陀林"
         case .banjo: return "班卓琴"
         }
     }
 
-    /// 只有琵琶有端侧声学模型。其余乐器不判门，听到什么就测什么。
-    var usesSoundGate: Bool { self == .pipa }
+    /// 端侧声学判门模型与管线保留在 TunerViewModel 里，但这一版统一走通用音高检测：
+    /// 听到什么就测什么，琵琶也不例外。要恢复判门把这里改回 `self == .pipa` 即可。
+    var usesSoundGate: Bool { false }
 
-    /// 空弦，按音高由高到低
+    /// 空弦，按界面摆放顺序排列（详见类型注释）
     var strings: [TunerString] {
         switch self {
         case .pipa:
@@ -78,26 +84,48 @@ enum PluckInstrument: String, CaseIterable, Identifiable {
                 TunerString(displayNote: "A2", traditionalName: "缠弦", midi: 45),
             ]
         case .zhongruan:
-            // 四弦五度定弦：G2 · D3 · G3 · D4
+            // 1=D4、2=G3、3=D3、4=G2，统一按弦号显示
             return [
-                TunerString(displayNote: "D4", traditionalName: "一弦", midi: 62),
-                TunerString(displayNote: "G3", traditionalName: "二弦", midi: 55),
-                TunerString(displayNote: "D3", traditionalName: "三弦", midi: 50),
-                TunerString(displayNote: "G2", traditionalName: "四弦", midi: 43),
+                TunerString(displayNote: "D4", stringNumber: 1, midi: 62),
+                TunerString(displayNote: "G3", stringNumber: 2, midi: 55),
+                TunerString(displayNote: "D3", stringNumber: 3, midi: 50),
+                TunerString(displayNote: "G2", stringNumber: 4, midi: 43),
+            ]
+        case .liuqin:
+            // 柳琴四弦五度定弦，比中阮高一个八度
+            return [
+                TunerString(displayNote: "D5", stringNumber: 1, midi: 74),
+                TunerString(displayNote: "G4", stringNumber: 2, midi: 67),
+                TunerString(displayNote: "D4", stringNumber: 3, midi: 62),
+                TunerString(displayNote: "G3", stringNumber: 4, midi: 55),
             ]
         case .guzheng:
-            // 21 弦 D 调五声音阶（宫商角徵羽 = D E F♯ A B），音域 D2 → D6。
-            // 弦序按琴上的叫法：1 弦最高、离弹奏者最近，21 弦最低、在最外侧。
-            // 数组本身仍按音高由高到低，和其它乐器一致，所以 1 弦在前。
-            let midiValues = [86, 83, 81, 78, 76, 74, 71, 69, 66, 64, 62,
-                              59, 57, 54, 52, 50, 47, 45, 42, 40, 38]
-            let noteNames = ["D6", "B5", "A5", "F#5", "E5", "D5", "B4", "A4", "F#4", "E4", "D4",
-                             "B3", "A3", "F#3", "E3", "D3", "B2", "A2", "F#2", "E2", "D2"]
-            return zip(noteNames, midiValues).enumerated().map { index, pair in
-                TunerString(displayNote: pair.0, stringNumber: index + 1, midi: pair.1)
-            }
+            // 21 弦 D 调五声音阶，1 弦最高 D6、21 弦最低 D2，按弦号升序排列
+            return [
+                TunerString(displayNote: "D6", stringNumber: 1, midi: 86),
+                TunerString(displayNote: "B5", stringNumber: 2, midi: 83),
+                TunerString(displayNote: "A5", stringNumber: 3, midi: 81),
+                TunerString(displayNote: "F#5", stringNumber: 4, midi: 78),
+                TunerString(displayNote: "E5", stringNumber: 5, midi: 76),
+                TunerString(displayNote: "D5", stringNumber: 6, midi: 74),
+                TunerString(displayNote: "B4", stringNumber: 7, midi: 71),
+                TunerString(displayNote: "A4", stringNumber: 8, midi: 69),
+                TunerString(displayNote: "F#4", stringNumber: 9, midi: 66),
+                TunerString(displayNote: "E4", stringNumber: 10, midi: 64),
+                TunerString(displayNote: "D4", stringNumber: 11, midi: 62),
+                TunerString(displayNote: "B3", stringNumber: 12, midi: 59),
+                TunerString(displayNote: "A3", stringNumber: 13, midi: 57),
+                TunerString(displayNote: "F#3", stringNumber: 14, midi: 54),
+                TunerString(displayNote: "E3", stringNumber: 15, midi: 52),
+                TunerString(displayNote: "D3", stringNumber: 16, midi: 50),
+                TunerString(displayNote: "B2", stringNumber: 17, midi: 47),
+                TunerString(displayNote: "A2", stringNumber: 18, midi: 45),
+                TunerString(displayNote: "F#2", stringNumber: 19, midi: 42),
+                TunerString(displayNote: "E2", stringNumber: 20, midi: 40),
+                TunerString(displayNote: "D2", stringNumber: 21, midi: 38),
+            ]
         case .guitar:
-            // 标准六弦 E A D G B E。吉他的 1 弦最细最高，和数组的音高顺序一致。
+            // 标准六弦 E A D G B E
             return [
                 TunerString(displayNote: "E4", stringNumber: 1, midi: 64),
                 TunerString(displayNote: "B3", stringNumber: 2, midi: 59),
@@ -107,32 +135,40 @@ enum PluckInstrument: String, CaseIterable, Identifiable {
                 TunerString(displayNote: "E2", stringNumber: 6, midi: 40),
             ]
         case .ukulele:
-            // 标准 GCEA，4 弦是高的 G4（re-entrant），不是低音 G3。
-            // 按音高排时 4 弦会落在 1 弦之后，所以弦号和数组下标不一一对应。
+            // 标准 GCEA：4 弦是高的 G4（re-entrant）。按弦号 1、2、3、4 排列，
+            // 所以 G4 留在最后而不是跟在 1 弦后面。
             return [
                 TunerString(displayNote: "A4", stringNumber: 1, midi: 69),
-                TunerString(displayNote: "G4", stringNumber: 4, midi: 67),
                 TunerString(displayNote: "E4", stringNumber: 2, midi: 64),
                 TunerString(displayNote: "C4", stringNumber: 3, midi: 60),
+                TunerString(displayNote: "G4", stringNumber: 4, midi: 67),
+            ]
+        case .mandolin:
+            // 四组双弦同音：G3 / D4 / A4 / E5，每组显示一根
+            return [
+                TunerString(displayNote: "G3", stringNumber: 1, midi: 55),
+                TunerString(displayNote: "D4", stringNumber: 2, midi: 62),
+                TunerString(displayNote: "A4", stringNumber: 3, midi: 69),
+                TunerString(displayNote: "E5", stringNumber: 4, midi: 76),
             ]
         case .banjo:
-            // 五弦班卓琴 Open G：1=D4、2=B3、3=G3、4=D3，5 弦是短的 g4 共鸣弦。
-            // 数组按音高排，所以 5 弦排在最前。
+            // 五弦班卓琴 Open G：1=D4、2=B3、3=G3、4=D3，5 弦是短的 G4 共鸣弦。
+            // 按弦号排列，短共鸣弦留在最后。
             return [
-                TunerString(displayNote: "G4", stringNumber: 5, midi: 67),
                 TunerString(displayNote: "D4", stringNumber: 1, midi: 62),
                 TunerString(displayNote: "B3", stringNumber: 2, midi: 59),
                 TunerString(displayNote: "G3", stringNumber: 3, midi: 55),
                 TunerString(displayNote: "D3", stringNumber: 4, midi: 50),
+                TunerString(displayNote: "G4", stringNumber: 5, midi: 67),
             ]
         }
     }
 
-    /// 定弦概览，给界面状态行用。古筝 21 根弦列不下，只说调式；
-    /// 西方乐器按各自习惯的从低到高顺序写，不按界面的高到低。
+    /// 定弦概览，给界面状态行用。西方乐器按各自习惯的从低到高顺序写，不按界面的摆放顺序。
     var tuningSummary: String {
         switch self {
-        case .guzheng: return L("D 调五声音阶")
+        case .guzheng: return L("D 调五声音阶 · 21 弦")
+        case .mandolin: return L("G D A E · 双弦")
         case .guitar: return "E A D G B E"
         case .ukulele: return "G C E A"
         case .banjo: return "G D G B D"

@@ -182,7 +182,7 @@ class DSPFeatureExtractor {
     private func detectPitchAutocorrelation(channelData: UnsafePointer<Float>, frameLength: Int) -> Float {
         let halfLength = frameLength / 2
         let minPeriod = Int(sampleRate / 1700) // 最高 1700Hz
-        let maxPeriod = min(Int(sampleRate / 65), halfLength) // 下限 65Hz：古筝最低弦 D2 = 73.4Hz 也要能测到
+        let maxPeriod = min(Int(sampleRate / 65), halfLength) // 下限 65Hz：吉他最低弦 E2 = 82.4Hz 也要能测到
         let threshold: Float = 0.15 // 从 0.1 提高到 0.15，对低音更宽容
         
         // 1️⃣ 计算差分函数（Difference Function）

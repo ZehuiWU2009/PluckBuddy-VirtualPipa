@@ -176,7 +176,7 @@ The five layers above describe how a performance is *judged*. The virtual Pipa m
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Smart Fingering Coach** | Recognizes left/right hand shapes in real time with the camera (Vision framework), matches the 5 core Pipa techniques (Pluck / Tremolo / Sweep / Long Tone / Noise), and produces frame-stable technique scores plus a rotating carousel of core requirements. Two entries need no instrument at all: a reference demo that plays a bundled clip through the same Vision pipeline, and a play mode on the virtual Pipa |
 | **Virtual Pipa**          | Plays with no instrument in hand. A virtual Pipa drawn on screen is driven by the camera: the left hand chooses string and fret, the right hand plucks or sweeps. The voice is a modal model fitted to recordings of a real Pipa's four open strings and rendered on the device, offline |
-| **Smart Tuner**           | Six instruments — Pipa, Zhongruan, Guzheng, guitar, ukulele and five-string banjo — each with its own open strings. A self-developed FFT reports the current pitch and its cents deviation from equal temperament. The CoreML sound gate runs on the Pipa only; the other five are measured directly |
+| **Smart Tuner**           | Eight instruments — Pipa, Ruan, Liuqin, Guzheng, guitar, ukulele, mandolin and five-string banjo — each with its own open strings. Guzheng is a scrollable 21-string strip; mandolin has four paired courses. A self-developed FFT reports the current pitch and its cents deviation from equal temperament. All eight are measured directly; the Pipa-sound gate stays in the code but is switched off in this release |
 | **Pluck Run**             | Gamified beat-track accompaniment in two modes. Watch demo plays a scripted performance with no microphone; Play along gives you four on-screen strings and every pluck moves the character one step. Both track beat stability, BPM and the total score |
 | **Tremolo Bloom**         | Tremolo training visualized as a growing flower. It detects the evenness of consecutive fast plucks, and petals bloom after one round is completed                            |
 | **Sweep Wave**            | Sweep training visualized as water ripples. It distinguishes up-sweep / down-sweep and generates a ripple animation in the corresponding direction                            |
@@ -482,6 +482,29 @@ v1.0 through v1.3 were built as the Chinese edition between late September and e
 - Six names will not fit one row on a phone, so the selector is two rows of three on one rounded panel. Five and six-string instruments get compact indicator bars with narrower columns and shorter scales, so the guitar's six strings stay inside a 393 pt screen; the four-string layout and its spacing are unchanged
 - The CoreML classifier still gates the Pipa only. The other five instruments are measured directly, and their status line shows the tuning instead of a classifier probability. The home card no longer calls the tuner a four-string Pipa assistant
 
+### v3.10 · Liuqin on the tuner, one measurement path (2026-12-02)
+
+- Guzheng is replaced by Liuqin in the instrument list. Liuqin carries four open strings — D5, G4, D4 and G3 — an octave above Zhongruan's G D G D. The 21-string grid and its "D major pentatonic" summary are gone, so all six instruments now share the same vertical-string layout
+- The Pipa-sound classifier is switched off in this release. All six instruments take the same direct pitch measurement, and the status line shows the tuning instead of a classifier probability. The model and its inference pipeline remain in the code and can be turned back on with one property
+- The instrument selector moved below the live tuning hint, at the very bottom of the page where it is reachable with one hand. Its buttons and labels are bigger: 17 pt text, taller capsules, wider gaps, and dark text for unselected items so every name is legible on the phone
+- The page is now five blocks — a heading that names the instrument being tuned, live measurement, string bars, tuning hint and instrument selector — grouped as one centred stack. Equal spacers above and below absorb the leftover height, so the bars no longer float in a large gap; the hint sits right under the bars and the selector sits a short distance below them instead of hugging the bottom edge
+
+### v3.11 · Eight instruments, fixed layout (2026-12-02)
+
+- The tuner now covers eight instruments in a 2 × 4 selector: Pipa, Ruan, Liuqin, Guzheng, guitar, ukulele, mandolin and five-string banjo. Guzheng is back as a 21-string D-pentatonic strip that scrolls horizontally inside its own fixed slot; mandolin contributes four paired unison courses
+- Ruan strings are now labelled with Arabic numbers (1 … 4) instead of the literal names. Ukulele and banjo strings are listed by string number 1, 2, 3 … instead of pitch order, so the re-entrant high G4 stays on string 4 and the short G4 drone stays on string 5. Permanent captions inside the string slot explain those exceptions
+- All five page parts now occupy fixed-height slots: guidance top-left, measurement, strings, hint and selector. A GeometryReader chooses a reduced profile below 620 pt of usable height for iPhone SE, and exactly one clear spacer absorbs the remaining space. The frequency readout and cents pill keep their placeholders when there is no signal, so live data never moves anything
+- Every selector cell keeps a 44 pt tap target and uses a real Button with a checkmark and bold selected state; multi-string layouts use narrower bars, and scale labels are dropped where they would collide
+
+### v3.12 · Names that fit, a waveform you can read (2026-12-02)
+
+- The waveform panel now stretches to nearly the full page width and grows taller, so a single plucked note is legible; the bar spacing was tightened to match the wider box
+- String names no longer collapse into an ellipsis. Each name sits in a fixed-width column that scales the text down just enough to fit, with tabular figures; Guzheng's "String 21" and the banjo's "String 5" both stay on one line
+- The layout tier — full bars, compact bars, or a scrolling strip — is now chosen from the column width instead of the string count. The five-string banjo keeps its full-size bars rather than dropping into the compact layout, and scale labels are removed only where the numbers would actually collide
+- The string group is centred against the page and the page width is clamped to the screen width, so the right-hand margin is no longer clipped on devices where the navigation container reports a width slightly wider than the screen
+- In English the four Pipa courses read Zi, Zhong, Lao and Chan, without the word "string"; every other instrument keeps "String 1" through "String 21". The home-page subtitle now names plucked instruments instead of stating a count
+- The practice report card sits about three lines lower than before, clear of the top edge and still above the string animation it overlaps
+
 ## Known Limitations / To Be Improved
 
 - Classifier precision is still limited by the training data distribution. If the real-device console shows `rms > 0.05` but `pipa < 0.3`, the model's discriminative power is insufficient for the current microphone sound quality, and it needs to be retrained with the Create ML Sound Analysis template (≥ 30 clips of 16 kHz audio per class; a clearly better model can usually be produced within 30 minutes)
@@ -665,7 +688,7 @@ flowchart TB
 | ---------- | --------------------------------------------------------------------------- |
 | **智能指法教练** | 摄像头实时识别左右手指型(Vision 框架),匹配琵琶核心 5 种技法(弹挑/轮指/扫弦/长音/噪音),给出连续帧稳定的技法评分与核心要求轮播。另有无需琵琶的两个入口:指法演示播一段内置视频并跑同一套 Vision 管线,演奏入口直接用虚拟琵琶 |
 | **虚拟琵琶**   | 手上没有琴也能练。屏幕上画出虚拟琵琶,由摄像头驱动:左手定弦与品,右手弹或扫。发声是对真琵琶四根空弦录音拟合出的模态模型,在设备上离线渲染 |
-| **智能调音**   | 支持琵琶、中阮、古筝、吉他、尤克里里、五弦班卓琴六件乐器,各用各的空弦定音;自研 FFT 给出当前音高与十二平均律标准音的 cents 偏差。CoreML 判门只在琵琶时生效,其余乐器直接测音高 |
+| **智能调音**   | 支持琵琶、中阮、柳琴、古筝、吉他、尤克里里、曼陀林、五弦班卓琴八件乐器,各用各的空弦定音;古筝为可横向滑动的 21 弦条,曼陀林为四组双弦。自研 FFT 给出当前音高与十二平均律标准音的 cents 偏差。所有乐器都直接测音高,琵琶判门代码保留但这一版不启用 |
 | **弹挑跑步**   | 节拍跑道游戏化陪练,分两个模式。演示模式播一段脚本化的演奏,不用麦克风;弹挑模式给出一块四根弦的琴面,每拨一下就前进一步。两者都统计节拍稳定性 BPM 与总分 |
 | **轮指花开**   | 轮指训练花朵生长可视化。检测连续快速拨弦的均匀度,完成一轮后花瓣绽放                                          |
 | **扫弦水波**   | 扫弦训练水波纹可视化。区分上扫/下扫,生成对应方向的水波纹动画                                             |
@@ -970,6 +993,29 @@ v1.0 到 v1.3 是 2026 年 9 月底到 10 月初以中文版形态走完的四�
 - 古筝弦序之前是反的：1 弦最高、离弹奏者最近，21 弦最低。21 格网格现在从 1 弦 D6 排到 21 弦 D2
 - 六个名字在手机上塞不进一行，选择器改成一块圆角板上的两行三列。五弦和六弦乐器用紧凑指示条，列宽和刻度都收窄，吉他的六根弦能放进 393pt 的手机屏；四弦乐器的布局和间距没动
 - CoreML 判门仍然只用在琵琶上，其余五件乐器直接测音高，状态行显示定弦而不是概率。首页那张卡片也不再叫它「琵琶四弦定音助手」
+
+### v3.10 · 调音器换成柳琴，六件乐器统一测音(2026-12-02)
+
+- 乐器列表里的古筝换成柳琴。柳琴四根空弦是 D5、G4、D4、G3，比中阮的 G D G D 高一个八度。21 弦网格和「D 调五声音阶」概览一并去掉，六件乐器现在共用同一套竖条指示
+- 这一版不启用琵琶判门。六件乐器都走同一条直接测音高的路径，状态行显示定弦而不是概率。模型和推理管线保留在代码里，改一个属性就能恢复
+- 乐器选择框移到实时提示语下面、页面最底部，单手就能切换。字号放大到 17pt，按钮加高、间距加宽，未选中项改成深色字，手机上每个名字都看得清
+- 页面按五部分重排：「请依次调整<乐器名>的每根弦」引导、实时测量、空弦竖条、调音提示、乐器选择，五块作为一组整体居中。上下两个等宽 Spacer 平分剩余高度，竖条不再悬在大片空白里；提示紧贴竖条，选择框与提示相隔一小段，不再贴着屏幕底边
+
+### v3.11 · 八件乐器，固定布局(2026-12-02)
+
+- 调音器扩展到八件乐器，选择器改为两行四列：琵琶、中阮、柳琴、古筝、吉他、尤克里里、曼陀林、五弦班卓琴。古筝回归，21 弦按 D 调五声音阶排布，在自己的固定槽位里横向滑动查看；曼陀林是四组双弦同音
+- 中阮弦名统一成阿拉伯数字「第 1 弦」到「第 4 弦」，不再写一弦到四弦。尤克里里和班卓琴按弦号 1、2、3…… 排列，高的 G4 留在第 4 弦、短的 G4 共鸣弦留在第 5 弦；这些例外在空弦槽位里有常驻说明，不是临时提示
+- 五个部分都占固定高度的槽位：左上角引导、实时测量、空弦、调音提示、乐器选择。GeometryReader 在可用高度低于 620pt 时切到短屏档位（iPhone SE），全部剩余高度只由一个透明 spacer 吸收。没有信号时频率读数和音分胶囊保留占位，实时数据变化不会让任何模块挪位
+- 选择器每格保持 44pt 点击区，改用真正的 Button，选中态同时有对勾和加粗；弦多的乐器用更窄的指示条，会撞车的刻度数字直接省掉
+
+### v3.12 · 弦名放得下，波形看得清(2026-12-02)
+
+- 声音波形框放大到接近整页宽度，高度也随之增加，拨一下就能看清波形起伏；竖条间距跟着收紧，不留空档
+- 弦名不再变成省略号。每个名字占一列固定宽度，放不下时自动缩小字号，数字改用等宽字形；古筝的「第 21 弦」和班卓琴的「第 5 弦」都能完整显示在一行里
+- 档位改成按列宽判断，不再按弦数判断。五弦班卓琴不会掉进紧凑档，仍然用满尺寸的指示条；只有当刻度数字真的会撞在一起时才把刻度省掉
+- 空弦整组相对页面居中，页面宽度按屏幕宽度夹紧。导航容器给出的宽度比屏幕宽十几 pt 时，右侧边距也不会再被裁掉
+- 英文里琵琶四弦写作 Zi、Zhong、Lao、Chan，不再带 string；其余乐器仍是「String 1」到「String 21」。首页副标题改成「弹拨乐器」，不再写乐器数量
+- 练习报告卡片整体下移约三行，不再贴着顶部，也没有压到下面的琴弦动画
 
 ## 已知限制 / 待改进
 

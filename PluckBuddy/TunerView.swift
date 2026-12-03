@@ -7,67 +7,217 @@
 
 import SwiftUI
 
+/// 一根空弦指示器的全部尺寸。两个屏幕档位显式传值，不再在视图内部硬编码。
+struct StringTunerMetrics {
+    let dotSize: CGFloat
+    let barWidth: CGFloat
+    let upperHeight: CGFloat
+    let centerHeight: CGFloat
+    let lowerHeight: CGFloat
+    let stackSpacing: CGFloat
+    /// 弦名 → 音名圆：比其它间隙大，让弦名离开圆点一点
+    let nameGap: CGFloat
+    /// 音名圆 → 指示条：留出一行空白，圆点和竖条不再贴在一起
+    let noteGap: CGFloat
+    let nameSize: CGFloat
+    let noteSize: CGFloat
+    let frequencySize: CGFloat
+    /// 频率行宽度：比音名圆略宽，保证 "196.0 Hz" 不截断，同时不挤到相邻列
+    let frequencyWidth: CGFloat
+    /// 弦名标签宽度：普通/紧凑档取各自 frequencyWidth，古筝 strip 档取 cellWidth - 4
+    let nameWidth: CGFloat
+    let showScaleLabels: Bool
+
+    /// 同一档位去掉左侧刻度（列数多、横向吃紧时用）。
+    func withoutScaleLabels() -> StringTunerMetrics {
+        StringTunerMetrics(
+            dotSize: dotSize,
+            barWidth: barWidth,
+            upperHeight: upperHeight,
+            centerHeight: centerHeight,
+            lowerHeight: lowerHeight,
+            stackSpacing: stackSpacing,
+            nameGap: nameGap,
+            noteGap: noteGap,
+            nameSize: nameSize,
+            noteSize: noteSize,
+            frequencySize: frequencySize,
+            frequencyWidth: frequencyWidth,
+            nameWidth: nameWidth,
+            showScaleLabels: false
+        )
+    }
+}
+
+/// 五个固定槽位的两套高度档位。固定和恒小于屏幕高度，剩余量只由一个弹性 spacer 吸收。
+struct TunerProfile {
+    let short: Bool
+
+    let topPad: CGFloat
+    let guidanceHeight: CGFloat
+    let gapAfterGuidance: CGFloat
+    let measurementHeight: CGFloat
+    let gapBeforeStrings: CGFloat
+    let stringsHeight: CGFloat
+    let gapAfterStrings: CGFloat
+    let hintHeight: CGFloat
+    let gapAfterHint: CGFloat
+    let selectorHeight: CGFloat
+    let bottomPad: CGFloat
+
+    let measurementSpacing: CGFloat
+    let statusHeight: CGFloat
+    let waveformHeight: CGFloat
+    let frequencyHeight: CGFloat
+    let hintSpacing: CGFloat
+    let captionHeight: CGFloat
+
+    let regular: StringTunerMetrics
+    let compact: StringTunerMetrics
+    let strip: StringTunerMetrics
+    let regularColumnSpacing: CGFloat
+    let compactColumnSpacing: CGFloat
+    let stripCellWidth: CGFloat
+    let stripSpacing: CGFloat
+
+    var fixedTotal: CGFloat {
+        topPad + guidanceHeight + gapAfterGuidance + measurementHeight
+        + gapBeforeStrings + stringsHeight + gapAfterStrings + hintHeight
+        + gapAfterHint + selectorHeight + bottomPad
+    }
+
+    /// 需要永久说明行的乐器（尤克里里回绕弦、班卓琴短共鸣弦、曼陀林双弦），
+    /// 竖条缩短一截给 H3 底部的说明行让位；其余乐器仍用完整竖条高度。
+    var regularWithCaption: StringTunerMetrics {
+        let shrink: CGFloat = short ? 10 : 8
+        return StringTunerMetrics(
+            dotSize: regular.dotSize,
+            barWidth: regular.barWidth,
+            upperHeight: regular.upperHeight - shrink,
+            centerHeight: regular.centerHeight,
+            lowerHeight: regular.lowerHeight - shrink,
+            stackSpacing: regular.stackSpacing,
+            nameGap: regular.nameGap,
+            noteGap: regular.noteGap,
+            nameSize: regular.nameSize,
+            noteSize: regular.noteSize,
+            frequencySize: regular.frequencySize,
+            frequencyWidth: regular.frequencyWidth,
+            nameWidth: regular.nameWidth,
+            showScaleLabels: regular.showScaleLabels
+        )
+    }
+
+    static let normal = TunerProfile(
+        short: false,
+        topPad: 8, guidanceHeight: 26, gapAfterGuidance: 4,
+        measurementHeight: 134, gapBeforeStrings: 16, stringsHeight: 308,
+        gapAfterStrings: 20, hintHeight: 64, gapAfterHint: 20,
+        selectorHeight: 104, bottomPad: 8,
+        measurementSpacing: 6, statusHeight: 16, waveformHeight: 78,
+        frequencyHeight: 28, hintSpacing: 10, captionHeight: 16,
+        regular: StringTunerMetrics(dotSize: 44, barWidth: 44, upperHeight: 86, centerHeight: 23,
+                                    lowerHeight: 86, stackSpacing: 7, nameGap: 12, noteGap: 16,
+                                    nameSize: 14, noteSize: 24,
+                                    frequencySize: 13, frequencyWidth: 56, nameWidth: 56, showScaleLabels: true),
+        compact: StringTunerMetrics(dotSize: 38, barWidth: 30, upperHeight: 74, centerHeight: 20,
+                                    lowerHeight: 74, stackSpacing: 5, nameGap: 10, noteGap: 12,
+                                    nameSize: 14, noteSize: 18,
+                                    frequencySize: 12, frequencyWidth: 48, nameWidth: 48, showScaleLabels: false),
+        strip: StringTunerMetrics(dotSize: 38, barWidth: 30, upperHeight: 70, centerHeight: 20,
+                                  lowerHeight: 70, stackSpacing: 5, nameGap: 6, noteGap: 10,
+                                  nameSize: 11, noteSize: 17,
+                                  frequencySize: 11, frequencyWidth: 44, nameWidth: 48, showScaleLabels: false),
+        regularColumnSpacing: 28, compactColumnSpacing: 12,
+        stripCellWidth: 52, stripSpacing: 8
+    )
+
+    static let short = TunerProfile(
+        short: true,
+        topPad: 4, guidanceHeight: 22, gapAfterGuidance: 4,
+        measurementHeight: 104, gapBeforeStrings: 8, stringsHeight: 200,
+        gapAfterStrings: 6, hintHeight: 52, gapAfterHint: 6,
+        selectorHeight: 104, bottomPad: 4,
+        measurementSpacing: 4, statusHeight: 16, waveformHeight: 60,
+        frequencyHeight: 20, hintSpacing: 6, captionHeight: 16,
+        regular: StringTunerMetrics(dotSize: 36, barWidth: 36, upperHeight: 48, centerHeight: 17,
+                                    lowerHeight: 48, stackSpacing: 5, nameGap: 9, noteGap: 12,
+                                    nameSize: 13, noteSize: 20,
+                                    frequencySize: 12, frequencyWidth: 52, nameWidth: 52, showScaleLabels: true),
+        compact: StringTunerMetrics(dotSize: 32, barWidth: 24, upperHeight: 46, centerHeight: 14,
+                                    lowerHeight: 46, stackSpacing: 3, nameGap: 7, noteGap: 10,
+                                    nameSize: 11, noteSize: 16,
+                                    frequencySize: 11, frequencyWidth: 48, nameWidth: 48, showScaleLabels: false),
+        strip: StringTunerMetrics(dotSize: 32, barWidth: 24, upperHeight: 38, centerHeight: 14,
+                                  lowerHeight: 38, stackSpacing: 3, nameGap: 5, noteGap: 8,
+                                  nameSize: 10, noteSize: 15,
+                                  frequencySize: 9, frequencyWidth: 38, nameWidth: 42, showScaleLabels: false),
+        regularColumnSpacing: 28, compactColumnSpacing: 10,
+        stripCellWidth: 46, stripSpacing: 8
+    )
+
+    static func make(short: Bool) -> TunerProfile { short ? .short : .normal }
+}
+
 struct TunerView: View {
     @StateObject private var viewModel = TunerViewModel()
 
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    private var s: CGFloat { AdaptiveLayout.scale(for: sizeClass) }
+    /// 屏幕物理宽度。导航容器在某些系统状态下会给出比屏幕宽十几 pt 的宽度，
+    /// 整页按更宽的宽度排版、右侧一截被窗口裁掉（选择器右边距消失、波形顶到边）。
+    /// 用屏幕宽度兜底，页面永远不会超出可视区域。
+    private static let screenWidth: CGFloat = {
+        let widths = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .map { $0.screen.bounds.width }
+        return widths.max() ?? 0
+    }()
 
     var body: some View {
-        VStack(spacing: 12) {
-            // 顶部：乐器切换 + 状态 + 波形 + 实时频率
-            VStack(spacing: 10) {
-                HStack {
-                    Text(L("请依次调整每根弦"))
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
+        GeometryReader { geo in
+            // 容器比屏幕宽时按屏幕宽排版，否则用实际宽度。
+            let pageWidth = TunerView.screenWidth > 0
+                ? min(geo.size.width, TunerView.screenWidth)
+                : geo.size.width
+            let profile = TunerProfile.make(short: geo.size.height < 620)
+            // 唯一的弹性高度：只吃屏幕余量，不吃实时数据；下限为 0，永不为负。
+            let elastic = max(0, geo.size.height - profile.fixedTotal)
 
-                    Spacer()
-                }
-                .padding(.horizontal)
+            VStack(spacing: 0) {
+                Color.clear.frame(height: profile.topPad)
 
-                // 原来的「琵琶 / 通用」开关换成乐器切换，空弦跟着一起换
+                // ① 引导：钉在左上角
+                guidance
+                    .frame(height: profile.guidanceHeight, alignment: .topLeading)
+
+                Color.clear.frame(height: profile.gapAfterGuidance)
+
+                // ② 实时测量：状态行 / 波形 / 频率行，三行永远占位
+                measurement(profile: profile)
+                    .frame(height: profile.measurementHeight)
+
+                Color.clear.frame(height: elastic)
+                Color.clear.frame(height: profile.gapBeforeStrings)
+
+                // ③ 空弦：单块固定高度的槽位；古筝用内部横滑条
+                stringsArea(profile: profile, width: pageWidth)
+                    .frame(height: profile.stringsHeight)
+
+                Color.clear.frame(height: profile.gapAfterStrings)
+
+                // ④ 调音提示：文案和音分胶囊永远占位
+                bottomHints(profile: profile)
+                    .frame(height: profile.hintHeight)
+
+                Color.clear.frame(height: profile.gapAfterHint)
+
+                // ⑤ 乐器选择：2 行 × 4 列，44pt 点击区不缩放
                 InstrumentSelector(selection: $viewModel.instrument)
+                    .frame(height: profile.selectorHeight, alignment: .center)
 
-                statusRow
-
-                // 实时波形显示
-                WaveformView(amplitudes: viewModel.waveformData)
-                    .frame(height: 72)
-                    .padding(.horizontal)
-
-                if viewModel.frequency > 0 {
-                    HStack(spacing: 8) {
-                        Text(String(format: "%.1f Hz", viewModel.frequency))
-                            .font(.title3.monospacedDigit())
-                            .foregroundStyle(.primary)
-
-                        // 置信度指示器
-                        HStack(spacing: 2) {
-                            ForEach(0..<3) { index in
-                                Circle()
-                                    .fill(viewModel.confidence > Double(index) * 0.33 ? Color.green : Color.gray.opacity(0.3))
-                                    .frame(width: 6, height: 6)
-                            }
-                        }
-                    }
-                }
+                Color.clear.frame(height: profile.bottomPad)
             }
-            .padding(.top, 8)
-
-            // 空弦：四到六弦乐器竖排指示条，古筝 21 弦换成网格。
-            // 古筝格子矮，和下面的读数提示拼成一组居中；竖条高，自己居中。
-            if viewModel.instrument == .guzheng {
-                Spacer(minLength: 0)
-                guzhengGrid
-                bottomHints
-                Spacer(minLength: 0)
-            } else {
-                Spacer(minLength: 0)
-                fourStringRow
-                Spacer(minLength: 0)
-                bottomHints
-            }
+            .frame(width: pageWidth, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .navigationTitle(L("智能调音"))
         .navigationBarTitleDisplayMode(.inline)
@@ -85,118 +235,193 @@ struct TunerView: View {
         }
     }
 
-    /// 底部读数：调音提示 + 音分偏差
-    private var bottomHints: some View {
-        VStack(spacing: 10) {
+    // MARK: - ① 引导
+
+    private var guidance: some View {
+        Text(String(format: L("请依次调整%@的每根弦"), L(viewModel.instrument.title)))
+            .font(.headline)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    // MARK: - ② 实时测量
+
+    private func measurement(profile: TunerProfile) -> some View {
+        VStack(spacing: profile.measurementSpacing) {
+            statusRow
+                .frame(height: profile.statusHeight, alignment: .center)
+
+            WaveformView(amplitudes: viewModel.waveformData)
+                .frame(height: profile.waveformHeight)
+                .padding(.horizontal, -8)
+
+            HStack(spacing: 8) {
+                Text(viewModel.frequency > 0
+                     ? String(format: "%.1f Hz", viewModel.frequency)
+                     : "— Hz")
+                    .font(.title3.monospacedDigit())
+                    .foregroundStyle(viewModel.frequency > 0 ? .primary : .secondary)
+                    .frame(width: 104, alignment: .leading)
+
+                HStack(spacing: 2) {
+                    ForEach(0..<3) { index in
+                        Circle()
+                            .fill(viewModel.frequency > 0 && viewModel.confidence > Double(index) * 0.33
+                                  ? Color.green : Color.gray.opacity(0.3))
+                            .frame(width: 6, height: 6)
+                    }
+                }
+            }
+            .frame(height: profile.frequencyHeight, alignment: .center)
+        }
+        .padding(.horizontal)
+    }
+
+    private var statusRow: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "tuningfork")
+                .foregroundStyle(.secondary)
+            Text(L("定弦") + " " + viewModel.instrument.tuningSummary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+    }
+
+    // MARK: - ③ 空弦槽位
+
+    @ViewBuilder
+    private func stringsArea(profile: TunerProfile, width: CGFloat) -> some View {
+        let strings = viewModel.instrument.strings
+
+        if viewModel.instrument == .guzheng {
+            VStack(spacing: 0) {
+                ScrollView(.horizontal, showsIndicators: true) {
+                    HStack(spacing: profile.stripSpacing) {
+                        ForEach(strings) { string in
+                            stringTuner(for: string, metrics: profile.strip)
+                                .frame(width: profile.stripCellWidth)
+                        }
+                    }
+                    .padding(.horizontal, profile.stripSpacing)
+                }
+                .frame(height: profile.stringsHeight - profile.captionHeight)
+
+                caption(L("左右滑动查看 21 根弦"), profile: profile)
+            }
+        } else {
+            // 档位按「列宽 + 实际可用宽度」决定：一列的宽度由弦名/频率标签（56）撑开，
+            // 不是由竖条宽度决定。放得下就用普通档（竖条 44pt 宽、更长），
+            // 5 列时自动收紧列间距，6 列（吉他）才降到紧凑档。
+            let columns = strings.count
+            let columnWidth = max(profile.regular.barWidth,
+                                  profile.regular.nameWidth,
+                                  profile.regular.frequencyWidth)
+            let sideMargin: CGFloat = 56
+            let fitSpacing = (width - sideMargin - CGFloat(columns) * columnWidth)
+                / CGFloat(max(1, columns - 1))
+            let compact = fitSpacing < 8
+            let needsCaption = caption(for: viewModel.instrument) != nil
+            let baseMetrics = compact ? profile.compact
+                : (needsCaption ? profile.regularWithCaption : profile.regular)
+            // 列间距被压到 27pt 以下时刻度会压到相邻列，5 列以上直接不显示刻度
+            let hideScaleLabels = !compact && (columns > 4 || fitSpacing < 27)
+            let metrics = hideScaleLabels ? baseMetrics.withoutScaleLabels() : baseMetrics
+            let columnSpacing = compact
+                ? profile.compactColumnSpacing
+                : min(profile.regularColumnSpacing, fitSpacing.rounded(.down))
+            // 刻度是 overlay、不占列宽，但它确实占视觉宽度。左右对称留出这段空间，
+            // 弦列才会真正居中（只留左边会把整组推到偏右）；空间不够时按实际余量收窄。
+            let contentWidth = CGFloat(columns) * columnWidth
+                + CGFloat(max(0, columns - 1)) * columnSpacing
+            let scaleInset = metrics.showScaleLabels
+                ? min(StringTuner.scaleLabelInset, max(0, (width - 32 - contentWidth) / 2))
+                : 0
+
+            VStack(spacing: 0) {
+                HStack(spacing: columnSpacing) {
+                    Spacer(minLength: 0)
+                    ForEach(strings) { string in
+                        stringTuner(for: string, metrics: metrics)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, scaleInset)
+                .frame(height: needsCaption ? profile.stringsHeight - profile.captionHeight
+                                             : profile.stringsHeight,
+                       alignment: .center)
+
+                if let note = caption(for: viewModel.instrument) {
+                    caption(note, profile: profile)
+                }
+            }
+        }
+    }
+
+    private func stringTuner(for string: TunerString, metrics: StringTunerMetrics) -> StringTuner {
+        let isActive = viewModel.detectedNote == string.id
+        return StringTuner(
+            stringName: string.localizedName,
+            note: string.displayNote,
+            frequency: string.frequency,
+            isActive: isActive,
+            centOffset: isActive ? viewModel.centOffset : 0,
+            isTuned: isActive && viewModel.isTuned,
+            metrics: metrics
+        )
+    }
+
+    /// 回绕弦 / 短共鸣弦 / 双弦的说明。空格由 H3 永久预留，不随数据出现或消失。
+    private func caption(for instrument: PluckInstrument) -> String? {
+        switch instrument {
+        case .ukulele: return String(format: "%@ · %@", String(format: L("第%d弦"), 4), L("高音弦"))
+        case .banjo: return String(format: "%@ · %@", String(format: L("第%d弦"), 5), L("短共鸣弦"))
+        case .mandolin: return L("每组为双弦同音")
+        default: return nil
+        }
+    }
+
+    private func caption(_ text: String, profile: TunerProfile) -> some View {
+        Text(text)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(height: profile.captionHeight, alignment: .top)
+    }
+
+    // MARK: - ④ 调音提示
+
+    private func bottomHints(profile: TunerProfile) -> some View {
+        VStack(spacing: profile.hintSpacing) {
             Text(viewModel.tuningMessage)
                 .font(.title3)
                 .fontWeight(.medium)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(viewModel.isTuned ? .green : .primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(height: profile.short ? 24 : 28)
                 .animation(.easeInOut, value: viewModel.tuningMessage)
 
-            if viewModel.frequency > 0 {
-                Text(String(format: "%+.0f cents", viewModel.centOffset))
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(
-                        abs(viewModel.centOffset) < 5 ? .green :
-                        abs(viewModel.centOffset) < 15 ? .orange : .red
-                    )
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color(.systemGray6))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-            }
-        }
-        .padding(.horizontal)
-        .padding(.bottom, 8)
-    }
-
-    /// 状态行：琵琶看判门，其余乐器显示当前定弦
-    @ViewBuilder
-    private var statusRow: some View {
-        HStack(spacing: 6) {
-            if viewModel.instrument.usesSoundGate {
-                // ✅ CoreML 判门状态：让「先判琵琶声、再判音高」可见
-                Image(systemName: viewModel.pipaSoundDetected ? "checkmark.circle.fill" : "antenna.radiowaves.left.and.right")
-                    .foregroundStyle(viewModel.pipaSoundDetected ? Color.green : Color.gray)
-                Text(viewModel.pipaSoundDetected ? L("已检测到琵琶声") : (viewModel.pipaGateAvailable ? L("聆听中…等待琵琶声") : L("模型未加载，已降级")))
-                    .font(.caption)
-                    .foregroundStyle(viewModel.pipaSoundDetected ? Color.green : (viewModel.pipaGateAvailable ? Color.secondary : Color.orange))
-
-                // 判门概率：调音没反馈时用于区分「没听到琵琶声」和「听到了但音高没测到」
-                if viewModel.pipaGateAvailable {
-                    Text(String(format: L("琵琶概率 %.0f%%"), viewModel.pipaScoreValue * 100))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                // 其余乐器不判门，这一行改成定弦速览，省掉一块空白
-                Image(systemName: "tuningfork")
-                    .foregroundStyle(.secondary)
-                Text(L("定弦") + " " + viewModel.instrument.tuningSummary)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-        }
-    }
-
-    /// 四到六弦乐器：从左到右一根一列。
-    /// 四根弦时保持原来的宽间距 28，给挂在指示条左侧的刻度数字留位；
-    /// 五根弦的班卓琴和六根弦的吉他把指示条收成紧凑版，间距压到 10，
-    /// 否则 6 × 52 + 5 × 28 超过 393pt 的手机宽度。
-    private var fourStringRow: some View {
-        let compact = viewModel.instrument.strings.count > 4
-
-        return HStack(spacing: compact ? 18 : 28) {
-            Spacer(minLength: 0)
-
-            ForEach(viewModel.instrument.strings) { string in
-                let isActive = viewModel.detectedNote == string.id
-
-                StringTuner(
-                    stringName: string.localizedName,
-                    note: string.displayNote,
-                    frequency: string.frequency,
-                    isActive: isActive,
-                    centOffset: isActive ? viewModel.centOffset : 0,
-                    isTuned: isActive && viewModel.isTuned,
-                    compact: compact
-                )
-            }
-
-            Spacer(minLength: 0)
-        }
-    }
-
-    /// 古筝 21 弦：一排 7 格、共三排，从高音到低音。格子小，只放音名和弦序，
-    /// 指针和音分交给下面那组提示，不再给每根弦都画一条指示条。
-    private var guzhengGrid: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 7), spacing: 5) {
-            ForEach(viewModel.instrument.strings) { string in
-                let isActive = viewModel.detectedNote == string.id
-                let tint: Color = isActive ? (viewModel.isTuned ? .green : .blue) : .gray
-
-                VStack(spacing: 1) {
-                    Text(string.displayNote)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(isActive ? Color.white : Color.primary)
-                    Text(string.localizedName)
-                        .font(.system(size: 8))
-                        .foregroundStyle(isActive ? Color.white.opacity(0.85) : Color.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 5)
-                .background(
-                    RoundedRectangle(cornerRadius: 7)
-                        .fill(isActive ? tint : Color.gray.opacity(0.12))
-                )
-                .animation(.easeInOut(duration: 0.15), value: isActive)
-            }
+            Text(viewModel.frequency > 0
+                 ? String(format: "%+.0f cents", viewModel.centOffset)
+                 : "— cents")
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(viewModel.frequency <= 0 ? Color.secondary : (
+                    abs(viewModel.centOffset) < 5 ? Color.green :
+                    abs(viewModel.centOffset) < 15 ? Color.orange : Color.red
+                ))
+                .padding(.horizontal, 12)
+                .frame(minWidth: 84,
+                       minHeight: profile.short ? 22 : 26,
+                       maxHeight: profile.short ? 22 : 26)
+                .background(Color(.systemGray6))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
         }
         .padding(.horizontal)
     }
@@ -204,9 +429,8 @@ struct TunerView: View {
 
 // MARK: - Instrument Selector（乐器切换）
 
-/// 六件乐器的分段控件。六个名字塞不进一行——「尤克里里」四个字在窄屏上
-/// 会挤没——所以排成两行三列，整体装在一块圆角磨砂板里。
-/// 用自定义实现而不是 Picker(.segmented)：系统分段控件不能换行，也不能用渐变强调色。
+/// 八件乐器排成两行四列。用 Button 而不是 Text + onTapGesture，VoiceOver 才能读到按钮；
+/// 每格 44pt 点击区固定不缩放，选中态同时用渐变、✓ 和粗体表达，不只靠颜色。
 struct InstrumentSelector: View {
     @Binding var selection: PluckInstrument
 
@@ -215,18 +439,31 @@ struct InstrumentSelector: View {
     private var s: CGFloat { AdaptiveLayout.scale(for: sizeClass) }
 
     var body: some View {
-        VStack(spacing: 2 * s) {
+        VStack(spacing: 5 * s) {
             ForEach(0..<2, id: \.self) { row in
-                HStack(spacing: 2 * s) {
-                    ForEach(0..<3, id: \.self) { column in
-                        let instrument = PluckInstrument.allCases[row * 3 + column]
+                HStack(spacing: 5 * s) {
+                    ForEach(0..<4, id: \.self) { column in
+                        let instrument = PluckInstrument.allCases[row * 4 + column]
                         let isSelected = instrument == selection
 
-                        Text(L(instrument.title))
-                            .font(.system(size: 13 * s, weight: isSelected ? .semibold : .regular))
-                            .foregroundStyle(isSelected ? Color.white : Color.secondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 7 * s)
+                        Button {
+                            guard instrument != selection else { return }
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                                selection = instrument
+                            }
+                        } label: {
+                            HStack(spacing: 2) {
+                                Text(L(instrument.title))
+                                    .font(.system(size: 15 * s, weight: isSelected ? .bold : .regular))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 11 * s, weight: .bold))
+                                    .frame(width: 12)
+                                    .opacity(isSelected ? 1 : 0)
+                            }
+                            .foregroundStyle(isSelected ? Color.white : Color.primary)
+                            .frame(maxWidth: .infinity, minHeight: 44)
                             .background {
                                 if isSelected {
                                     Capsule()
@@ -237,41 +474,37 @@ struct InstrumentSelector: View {
                                 }
                             }
                             .contentShape(Capsule())
-                            .onTapGesture {
-                                guard instrument != selection else { return }
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
-                                    selection = instrument
-                                }
-                            }
-                            .accessibilityLabel(Text(L(instrument.title)))
-                            .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(L(instrument.title)))
+                        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
                     }
                 }
             }
         }
-        .padding(3 * s)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16 * s))
+        .padding(6 * s)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18 * s, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16 * s)
+            RoundedRectangle(cornerRadius: 18 * s)
                 .stroke(.white.opacity(0.4), lineWidth: 0.5)
         )
         .padding(.horizontal)
     }
 }
 
-// MARK: - Waveform View (升级为频谱分析器)
+// MARK: - Waveform View
+
 struct WaveformView: View {
     let amplitudes: [Float]
-    
+
     var body: some View {
         GeometryReader { geometry in
             Canvas { context, size in
                 guard !amplitudes.isEmpty else { return }
-                
+
                 let width = size.width
                 let height = size.height
-                
-                // 绘制背景渐变
+
                 let backgroundGradient = Gradient(colors: [
                     Color.blue.opacity(0.1),
                     Color.cyan.opacity(0.05)
@@ -284,20 +517,16 @@ struct WaveformView: View {
                         endPoint: CGPoint(x: 0, y: height)
                     )
                 )
-                
-                // 绘制柱状频谱
+
                 let barCount = amplitudes.count
                 let barWidth = width / CGFloat(barCount)
-                let spacing: CGFloat = 1
-                
+                let spacing: CGFloat = 0.8
+
                 for (index, amplitude) in amplitudes.enumerated() {
                     let x = CGFloat(index) * barWidth
-                    
-                    // 归一化振幅（0-1）
                     let normalizedAmp = min(1.0, abs(amplitude))
-                    let barHeight = CGFloat(normalizedAmp) * height * 0.95
-                    
-                    // 根据振幅计算颜色（从绿色到黄色到红色）
+                    let barHeight = CGFloat(normalizedAmp) * height * 0.90
+
                     let color: Color
                     if normalizedAmp < 0.3 {
                         color = .green
@@ -306,20 +535,15 @@ struct WaveformView: View {
                     } else {
                         color = .orange
                     }
-                    
-                    // 绘制柱状条
+
                     let barRect = CGRect(
                         x: x,
                         y: height - barHeight,
                         width: barWidth - spacing,
                         height: barHeight
                     )
-                    
-                    // 渐变填充
-                    let gradient = Gradient(colors: [
-                        color,
-                        color.opacity(0.3)
-                    ])
+
+                    let gradient = Gradient(colors: [color, color.opacity(0.3)])
                     context.fill(
                         Path(roundedRect: barRect, cornerRadius: 2),
                         with: .linearGradient(
@@ -328,8 +552,7 @@ struct WaveformView: View {
                             endPoint: CGPoint(x: barRect.midX, y: barRect.minY)
                         )
                     )
-                    
-                    // 顶部高光点
+
                     if normalizedAmp > 0.1 {
                         let dotRect = CGRect(
                             x: x + (barWidth - spacing) / 2 - 2,
@@ -343,8 +566,7 @@ struct WaveformView: View {
                         )
                     }
                 }
-                
-                // 绘制中心参考线
+
                 let midY = height / 2
                 context.stroke(
                     Path { path in
@@ -373,6 +595,7 @@ struct WaveformView: View {
 }
 
 // MARK: - String Tuner (单根弦的调音指示器)
+
 struct StringTuner: View {
     let stringName: String
     let note: String
@@ -380,36 +603,37 @@ struct StringTuner: View {
     let isActive: Bool
     let centOffset: Double
     let isTuned: Bool
-    /// 五弦班卓琴和六弦吉他用紧凑版：整机宽度只有 393pt，
-    /// 原来的 52pt 指示条排六根会直接溢出屏幕。
-    var compact: Bool = false
+    /// 所有尺寸由所属档位显式传入：普通 / 紧凑 / 古筝横滑条共用同一视图。
+    let metrics: StringTunerMetrics
 
-    /// 音名圆直径（同时决定整列宽度）
-    private var dotSize: CGFloat { compact ? 38 : 56 }
-    /// 指示条宽度
-    private var barWidth: CGFloat { compact ? 30 : 52 }
-    /// 指示条上 / 中 / 下三段高度
-    private var upperHeight: CGFloat { compact ? 70 : 105 }
-    private var centerHeight: CGFloat { compact ? 34 : 50 }
-    private var lowerHeight: CGFloat { compact ? 70 : 105 }
-    /// 刻度数字列宽与间距。数字用 overlay 挂在指示条左侧，不参与布局宽度，
-    /// 因此指示条能严格与上方音名圆同轴居中。
-    private var scaleWidth: CGFloat { compact ? 20 : 22 }
-    private var scaleGap: CGFloat { compact ? 3 : 5 }
-
+    private var dotSize: CGFloat { metrics.dotSize }
+    private var barWidth: CGFloat { metrics.barWidth }
+    private var upperHeight: CGFloat { metrics.upperHeight }
+    private var centerHeight: CGFloat { metrics.centerHeight }
+    private var lowerHeight: CGFloat { metrics.lowerHeight }
     private var barHeight: CGFloat { upperHeight + centerHeight + lowerHeight }
+    /// 刻度数字挂在指示条左侧的 overlay 里，不占布局宽度。
+    private let scaleWidth: CGFloat = 22
+    private let scaleGap: CGFloat = 5
+    /// 刻度整体占用的左侧宽度（数字宽 + 间距）。列布局需要为它预留空间，
+    /// 否则整组弦列会视觉偏左、刻度贴到屏幕边缘。
+    static let scaleLabelInset: CGFloat = 27
 
     var body: some View {
-        VStack(spacing: compact ? 6 : 12) {
-            // 弦名标签：子弦 / 中弦 / 老弦 / 缠弦，或第 N 弦
+        VStack(spacing: 0) {
             Text(stringName)
-                .font(compact ? .caption2 : .caption)
+                .font(.system(size: metrics.nameSize))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .allowsTightening(true)
+                .monospacedDigit()
+                .frame(width: metrics.nameWidth, height: metrics.nameSize)
 
-            // 音名
+            Color.clear.frame(height: metrics.nameGap)
+
             Text(note)
-                .font(.system(size: compact ? 18 : 24, weight: .bold))
+                .font(.system(size: metrics.noteSize, weight: .bold))
                 .foregroundStyle(isActive ? (isTuned ? .green : .primary) : .secondary)
                 .frame(width: dotSize, height: dotSize)
                 .background(
@@ -420,31 +644,34 @@ struct StringTuner: View {
                                 .stroke(isActive ? (isTuned ? Color.green : Color.blue) : Color.gray.opacity(0.3), lineWidth: 2)
                         )
                 )
-                .scaleEffect(isActive ? 1.1 : 1.0)
+                .scaleEffect(isActive ? 1.08 : 1.0)
                 .animation(.spring(response: 0.3), value: isActive)
 
-            // 竖向音准指示器（与上方音名圆同轴）
+            Color.clear.frame(height: metrics.noteGap)
+
             indicatorBar
                 .frame(width: barWidth)
                 .overlay(alignment: .leading) {
-                    scaleLabels
-                        .frame(width: scaleWidth, height: barHeight)
-                        .offset(x: -(scaleWidth + scaleGap))
+                    if metrics.showScaleLabels {
+                        scaleLabels
+                            .frame(width: scaleWidth, height: barHeight)
+                            .offset(x: -(scaleWidth + scaleGap))
+                    }
                 }
 
-            // 频率标签
+            Color.clear.frame(height: metrics.stackSpacing)
+
             Text(String(format: "%.1f Hz", frequency))
-                .font(.caption2)
+                .font(.system(size: metrics.frequencySize))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(width: metrics.frequencyWidth, height: metrics.frequencySize)
         }
     }
 
-    // MARK: - 指示条
-
     private var indicatorBar: some View {
         VStack(spacing: 0) {
-            // 偏高区域
             Rectangle()
                 .fill(Color.red.opacity(0.1))
                 .frame(width: barWidth, height: upperHeight)
@@ -456,17 +683,15 @@ struct StringTuner: View {
                 }
                 .overlay { tickLines }
 
-            // 准确区域
             Rectangle()
                 .fill(Color.green.opacity(0.25))
                 .frame(width: barWidth, height: centerHeight)
                 .overlay {
                     Text("✓")
-                        .font(compact ? .body : .title2)
+                        .font(barWidth >= 40 ? .title2 : .body)
                         .foregroundStyle(.green)
                 }
 
-            // 偏低区域
             Rectangle()
                 .fill(Color.red.opacity(0.1))
                 .frame(width: barWidth, height: lowerHeight)
@@ -478,13 +703,12 @@ struct StringTuner: View {
                 }
                 .overlay { tickLines }
         }
-        .clipShape(RoundedRectangle(cornerRadius: compact ? 7 : 10))
+        .clipShape(RoundedRectangle(cornerRadius: barWidth >= 40 ? 10 : 7))
         .overlay(alignment: .center) {
-            // 指针箭头
             if isActive {
                 Image(systemName: "arrowtriangle.right.fill")
                     .foregroundStyle(isTuned ? .green : .red)
-                    .font(.system(size: compact ? 12 : 16))
+                    .font(.system(size: barWidth >= 40 ? 16 : 12))
                     .shadow(color: .black.opacity(0.4), radius: 3)
                     .offset(y: calculateArrowOffset(cents: centOffset))
                     .animation(.spring(response: 0.3, dampingFraction: 0.7), value: centOffset)
@@ -492,7 +716,6 @@ struct StringTuner: View {
         }
     }
 
-    /// 刻度线
     private var tickLines: some View {
         VStack(spacing: 0) {
             ForEach(0..<5) { i in
@@ -505,8 +728,6 @@ struct StringTuner: View {
         }
     }
 
-    /// 左侧刻度数字。按指示条三段的分界线精确定位，不再用等分 Spacer，
-    /// 避免 "+50" 这类文字被压窄后换行（原来会拆成 "+5 0"）。
     private var scaleLabels: some View {
         ZStack {
             Text("+50")
@@ -544,11 +765,8 @@ struct StringTuner: View {
         .allowsTightening(true)
     }
 
-    /// 计算箭头位置偏移
-    /// cents 范围：-50 到 +50，对应 ±半个指示条高度
     private func calculateArrowOffset(cents: Double) -> CGFloat {
         let clampedCents = max(-50, min(50, cents))
-        // 负值表示偏低（箭头向下），正值表示偏高（箭头向上）
         return CGFloat(-clampedCents) * (barHeight / 2 / 50)
     }
 }
@@ -558,4 +776,3 @@ struct StringTuner: View {
         TunerView()
     }
 }
-

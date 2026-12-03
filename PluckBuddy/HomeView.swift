@@ -28,7 +28,7 @@ struct HomeView: View {
                             FeatureCard(
                                 icon: "🎵",
                                 title: L("智能调音"),
-                                subtitle: L("多乐器空弦定音助手"),
+                                subtitle: L("弹拨乐器空弦定音助手"),
                                 color: .blue
                             )
                         }
