@@ -221,7 +221,13 @@ struct TunerView: View {
         }
         .navigationTitle(L("智能调音"))
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
+        .task {
+            // 系统权限弹窗会把导航推入动画劈成两半。未授权时先等转场结束，
+            // 到页面站稳了再请求；已授权时无需等待，避免拨弦后没有反馈。
+            if AudioManager.needsMicrophonePermissionPrompt() {
+                try? await Task.sleep(nanoseconds: 800_000_000)
+            }
+            guard !Task.isCancelled else { return }
             viewModel.startListening()
         }
         .onDisappear {

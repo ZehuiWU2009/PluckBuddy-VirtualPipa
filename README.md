@@ -9,6 +9,8 @@
 
 An iOS app for practising Pipa fingering with no instrument in hand. The camera reads both hands against a virtual Pipa drawn on screen: the left hand chooses the string and the fret, the right hand plucks and sweeps, and the sound is a modal model fitted to recordings of my own Pipa, rendered on the device. The tuner, the Fingering Coach, the three practice companions and the metronome are all here as in the bilingual edition; this edition adds the virtual instrument on top.
 
+This repository began as a copy of the PluckBuddy-Bilingual working tree and has been maintained on its own since. The two are separate repositories on GitHub with no fork link, and their commit histories do not share a common ancestor.
+
 > Personal project · grown out of my own Pipa practice, still evolving
 >
 > Developer: Zehui Wu (吴泽荟)
@@ -505,6 +507,18 @@ v1.0 through v1.3 were built as the Chinese edition between late September and e
 - In English the four Pipa courses read Zi, Zhong, Lao and Chan, without the word "string"; every other instrument keeps "String 1" through "String 21". The home-page subtitle now names plucked instruments instead of stating a count
 - The practice report card sits about three lines lower than before, clear of the top edge and still above the string animation it overlaps
 
+### v3.13 · One naming scheme for every string (2026-12-04)
+
+- In English the four Pipa courses now read String 1 through String 4, from the thinnest course to the thickest, matching the numbering used by every other instrument on the tuner. Chinese keeps the traditional names 子弦、中弦、老弦、缠弦
+- Only the English localization table changed; no code or layout was touched
+
+### v3.14 · A tuner that opens without a stutter (2026-12-04)
+
+- The first push into the tuner no longer freezes. The CoreML sound gate is built only when an instrument asks for it, and this build uses plain pitch detection, so the model is never loaded just to open the page
+- Audio session setup, engine construction and input-node lookup now run on a background queue. The one-time hardware handshake no longer blocks the navigation animation
+- On a fresh install the microphone prompt waits until the tuner page has settled. It used to appear halfway through the slide-in and split the transition in two. Once permission is granted, later visits start listening immediately
+- Tuning behaviour, string layout and waveforms are unchanged
+
 ## Known Limitations / To Be Improved
 
 - Classifier precision is still limited by the training data distribution. If the real-device console shows `rms > 0.05` but `pipa < 0.3`, the model's discriminative power is insufficient for the current microphone sound quality, and it needs to be retrained with the Create ML Sound Analysis template (≥ 30 clips of 16 kHz audio per class; a clearly better model can usually be produced within 30 minutes)
@@ -521,6 +535,8 @@ Source code of a personal project; discussion and learning welcome.
 # 虚拟琵琶 — 手上没有琴也能练
 
 一款让人手上没有琴也能练琵琶指法的 iOS 应用。摄像头对着屏幕上画出的虚拟琵琶读双手：左手定弦与定品，右手弹与扫，声音是对自己那把琵琶的录音拟合出的模态模型，在设备上实时渲染。调音、指法教练、三个陪练与节拍器都在这版里，与双语版同源，在此之上多了这台虚拟琴。
+
+这个仓库是从 PluckBuddy-Bilingual 的工作副本复制出来后独立维护的。两者在 GitHub 上是两个独立仓库，没有 fork 关联，提交历史也没有共同的起点。
 
 > 个人项目 · 源于自己的习琴需要,在长期练习中持续打磨
 >
@@ -1016,6 +1032,18 @@ v1.0 到 v1.3 是 2026 年 9 月底到 10 月初以中文版形态走完的四�
 - 空弦整组相对页面居中，页面宽度按屏幕宽度夹紧。导航容器给出的宽度比屏幕宽十几 pt 时，右侧边距也不会再被裁掉
 - 英文里琵琶四弦写作 Zi、Zhong、Lao、Chan，不再带 string；其余乐器仍是「String 1」到「String 21」。首页副标题改成「弹拨乐器」，不再写乐器数量
 - 练习报告卡片整体下移约三行，不再贴着顶部，也没有压到下面的琴弦动画
+
+### v3.13 · 所有乐器统一用弦号(2026-12-04)
+
+- 英文界面里琵琶四根弦改成 String 1 到 String 4，从最细的子弦排到最粗的缠弦，和其他乐器的弦号写法一致。中文仍显示子弦、中弦、老弦、缠弦
+- 只改英文本地化表，代码和布局都没动
+
+### v3.14 · 调音页不再卡在推入动画上(2026-12-04)
+
+- 首次进入调音页不再停顿。CoreML 判门模型改为真正需要时才加载，这一版只用通用音高检测，进页面时根本不会构造它
+- 音频会话配置、音频引擎构造和输入节点读取都挪到后台队列，首次连接音频硬件的耗时不再占用主线程
+- 首次安装时，麦克风授权弹窗会等页面站稳后再出现，不再把左滑推入动画劈成两半。已经授权过的话，进页面立刻开始收音，没有额外等待
+- 调音逻辑、弦列布局和波形显示都没有变化
 
 ## 已知限制 / 待改进
 

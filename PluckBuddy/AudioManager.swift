@@ -26,12 +26,22 @@ class AudioManager: NSObject, ObservableObject {
     }
     
     // MARK: - Permission
+    /// 首次授权弹窗会盖住导航转场。页面据此判断是否需要把请求推迟到动画结束之后；
+    /// 已授权时直接启动音频，不引入额外等待。
+    nonisolated static func needsMicrophonePermissionPrompt() -> Bool {
+        if #available(iOS 17.0, *) {
+            return AVAudioApplication.shared.recordPermission != .granted
+        } else {
+            return AVAudioSession.sharedInstance().recordPermission != .granted
+        }
+    }
+
     func requestMicrophonePermission() async -> Bool {
         // 对于 iOS 17+，AVAudioApplication 提供了更现代的 API
         #if canImport(AVFAudio)
         if #available(iOS 17.0, *) {
             let status = AVAudioApplication.shared.recordPermission
-            
+
             switch status {
             case .granted:
                 hasPermission = true
@@ -76,9 +86,9 @@ class AudioManager: NSObject, ObservableObject {
     /// 又能 await 到配置完成后才继续安装 tap / 启动引擎。
     func setupAudioSession() async throws {
         try await Self.configureSessionOnBackgroundQueue()
-        let sampleRate = AVAudioSession.sharedInstance().sampleRate
+        // 不在主线程同步读 sampleRate：日志里这段曾占 3.6 秒。
+        // 真实采样率由 inputFormat 拿到后再打印（🎤 实际采样率），这里不必读。
         print("✅ 音频会话已配置为播放+录音模式")
-        print("   采样率: \(sampleRate) Hz")
     }
 
     nonisolated private static func configureSessionOnBackgroundQueue() async throws {
@@ -100,6 +110,21 @@ class AudioManager: NSObject, ObservableObject {
         }
     }
 
+    /// AVAudioEngine() 首次构造要连上音频硬件，真机实测 2.79 秒；随后取 inputNode
+    /// 和 outputFormat 也会触发同一批初始化。AudioManager 是 @MainActor，原先这两步
+    /// 直接写在 startListening 里，正好落在导航推入动画的线程上，手势直接超时。
+    /// 和会话配置同样处理：整段放后台队列，await 完再回主线程装 tap、启动引擎。
+    nonisolated private static func makeInputGraphOnBackgroundQueue() async -> (AVAudioEngine, AVAudioInputNode, AVAudioFormat) {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let engine = AVAudioEngine()
+                let input = engine.inputNode
+                let format = input.outputFormat(forBus: 0)
+                continuation.resume(returning: (engine, input, format))
+            }
+        }
+    }
+
     // MARK: - Start Listening
     func startListening(onBufferReceived: @escaping (AVAudioPCMBuffer, AVAudioTime) -> Void) async throws {
         guard hasPermission else {
@@ -107,23 +132,12 @@ class AudioManager: NSObject, ObservableObject {
         }
 
         try await setupAudioSession()
-        
-        // 初始化 Audio Engine
-        audioEngine = AVAudioEngine()
-        guard let engine = audioEngine else {
-            throw AudioError.engineInitFailed
-        }
-        
-        inputNode = engine.inputNode
-        guard let input = inputNode else {
-            throw AudioError.noInputNode
-        }
-        
-        // ✅ 获取实际输入格式和采样率
-        let inputFormat = input.outputFormat(forBus: 0)
+
+        let (engine, input, inputFormat) = await Self.makeInputGraphOnBackgroundQueue()
+        audioEngine = engine
+        inputNode = input
+
         let actualSampleRate = inputFormat.sampleRate
-        
-        // ✅ 打印实际采样率用于调试
         print("🎤 实际采样率: \(actualSampleRate) Hz")
         
         // 安装 tap（每次接收 4096 个采样点）

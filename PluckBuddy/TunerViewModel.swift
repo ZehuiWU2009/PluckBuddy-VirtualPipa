@@ -248,17 +248,34 @@ class TunerViewModel: ObservableObject {
     // MARK: - Audio Components
     private var audioManager: AudioManager?
     private var dspExtractor: DSPFeatureExtractor? // 持久化的特征提取器（FFT 设置较重，每窗重建太浪费）
-    private let pipaGate = PipaSoundGate() // ✅ CoreML 琵琶声判门（端侧推理，与 AudioManager 共用麦克风源，不另起 AVAudioEngine）
+    /// 判门对象按需构造。这一版 `usesSoundGate == false`，模型根本不会加载。
+    /// 旧版在 init 里同步构造 `PipaSoundGate()`，首次要把 CoreML 网络编译到 ANE，
+    /// 真机实测 2.345 秒，导航推入手势直接超时（Gesture: System gesture gate timed out）。
+    private var pipaGate: PipaSoundGate?
 
     // MARK: - Init
     init() {
-        pipaGateAvailable = pipaGate.isAvailable
-        // 把判门状态转播到 ViewModel 的 Published（让 View 一次性观察 viewModel 即可）
-        pipaGate.$isPipa
+        // gate 不构造时保持默认状态；需要判门时在 installSoundGate 里建立订阅
+    }
+
+    /// 只有 `usesSoundGate == true` 时才加载模型，且放到后台线程，不占导航转场。
+    private func prepareSoundGateIfNeeded() {
+        guard instrument.usesSoundGate, pipaGate == nil else { return }
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let gate = PipaSoundGate()
+            await self?.installSoundGate(gate)
+        }
+    }
+
+    private func installSoundGate(_ gate: PipaSoundGate) {
+        guard pipaGate == nil else { return }
+        pipaGate = gate
+        pipaGateAvailable = gate.isAvailable
+        gate.$isPipa
             .receive(on: DispatchQueue.main)
             .sink { [weak self] detected in self?.pipaSoundDetected = detected }
             .store(in: &pipaGateCancellables)
-        pipaGate.$pipaProb
+        gate.$pipaProb
             .receive(on: DispatchQueue.main)
             .sink { [weak self] prob in self?.pipaScoreValue = prob }
             .store(in: &pipaGateCancellables)
@@ -268,6 +285,7 @@ class TunerViewModel: ObservableObject {
     func startListening() {
         Task { [weak self] in
             guard let self = self else { return }
+            prepareSoundGateIfNeeded()
             // 请求麦克风权限
             audioManager = AudioManager.shared
             guard let manager = audioManager else { return }
@@ -289,7 +307,7 @@ class TunerViewModel: ObservableObject {
                     // ✅ 判门喂料放在最前（它自带格式适配，即使后续解析失败也不影响判门工作）。
                     // 只有琵琶用得上这个模型，其它乐器不喂，省掉一份端侧推理开销。
                     if self.instrument.usesSoundGate {
-                        self.pipaGate.feed(buffer: buffer)
+                        self.pipaGate?.feed(buffer: buffer)
                     }
 
                     // 样本立即拷贝：AVAudioPCMBuffer 只在回调内存活，
@@ -312,7 +330,7 @@ class TunerViewModel: ObservableObject {
 
     func stopListening() {
         audioManager?.stopListening()
-        pipaGate.reset() // ✅ 清掉 CoreML 判门的累积和「最近判定」标记
+        pipaGate?.reset() // ✅ 清掉 CoreML 判门的累积和「最近判定」标记（未加载时为空）
         dspExtractor = nil // 释放 FFT 设置
         pendingSamples.removeAll()
         lastCandidateName = nil
@@ -346,7 +364,7 @@ class TunerViewModel: ObservableObject {
         let features = dsp.process(buffer: buffer)
 
         let usesGate = instrument.usesSoundGate
-        let gatePassed = usesGate ? pipaGate.isPipaRecent(within: gateValidityWindow) : true
+        let gatePassed = usesGate ? (pipaGate?.isPipaRecent(within: gateValidityWindow) ?? false) : true
         let pipaProb = pipaScoreValue
         let hasSound = features.rms > soundFloor
 
