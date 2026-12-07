@@ -291,6 +291,74 @@ struct CoachReport: Identifiable, Codable {
     }
 }
 
+// MARK: - 演示报告
+
+extension CoachReport {
+    /// 《春江花月夜》演示视频结束后的示范报告。只展示评价长什么样，
+    /// 不写进「我的成绩」历史，也不冒充真实演奏的打分。
+    static func demoSpringRiver() -> CoachReport {
+        let piece: PracticePiece = .springRiver
+        return CoachReport(
+            piece: piece,
+            duration: 12,
+            date: Date(),
+            overallScore: 88.6,
+            grade: L("优秀"),
+            dimensions: [
+                CoachReport.DimensionScore(title: L("指法准确度"), score: 90.2, weight: 30, comment: L("优秀")),
+                CoachReport.DimensionScore(title: L("演奏颗粒度"), score: 87.5, weight: 25, comment: L("良好")),
+                CoachReport.DimensionScore(title: L("节奏准确性"), score: 86.8, weight: 25, comment: L("良好")),
+                CoachReport.DimensionScore(title: L("演奏稳定性"), score: 89.4, weight: 20, comment: L("良好"))
+            ],
+            details: [
+                CoachReport.DimensionDetail(title: L("详细分析：指法准确度"), metrics: [
+                    CoachReport.Metric(label: L("视频手型评分"), value: "91.0", note: L("来自 21 关键点手型评估")),
+                    CoachReport.Metric(label: L("虎口角度达标"), value: "88.5", note: L("虎口自然张开程度")),
+                    CoachReport.Metric(label: L("技法识别正确率"), value: "90.0%", note: L("综合技法掌握度")),
+                    CoachReport.Metric(label: L("平均音高偏差"), value: "±8.4 音分", note: L("合格标准: ≤±15 音分")),
+                    CoachReport.Metric(label: L("按弦到位率"), value: "92.0%", note: L("音准达标比例")),
+                    CoachReport.Metric(label: L("错品/虚按次数"), value: "1", note: L("需重点关注的误差来源"))
+                ]),
+                CoachReport.DimensionDetail(title: L("详细分析：演奏颗粒度"), metrics: [
+                    CoachReport.Metric(label: L("音符干净率"), value: "91.5%", note: L("表现良好")),
+                    CoachReport.Metric(label: L("杂音能量占比"), value: "8.5%", note: L("合格标准: ≤ 5%")),
+                    CoachReport.Metric(label: L("轮指均匀度"), value: "84.0%", note: L("有待提升"))
+                ]),
+                CoachReport.DimensionDetail(title: L("详细分析：节奏准确性"), metrics: [
+                    CoachReport.Metric(label: L("平均节拍偏差"), value: "26 ms", note: L("合格标准: ≤30ms")),
+                    CoachReport.Metric(label: L("音符时值准确率"), value: "87.0%", note: L("对音符长短把控精准度")),
+                    CoachReport.Metric(label: L("抢拍/拖拍次数"), value: "2", note: L("整体律动稳定性"))
+                ]),
+                CoachReport.DimensionDetail(title: L("详细分析：演奏稳定性"), metrics: [
+                    CoachReport.Metric(label: L("手型稳定度"), value: "90", note: L("视频手型维度")),
+                    CoachReport.Metric(label: L("音高稳定性"), value: "88", note: L("音频音高维度")),
+                    CoachReport.Metric(label: L("力度稳定性"), value: "86", note: L("音频力度维度")),
+                    CoachReport.Metric(label: L("音色稳定性"), value: "91", note: L("音频音色维度")),
+                    CoachReport.Metric(label: L("节奏一致性"), value: "87", note: L("音频节奏维度"))
+                ])
+            ],
+            pieceDimension: CoachReport.DimensionScore(title: L("乐曲表现力"), score: 87.4, weight: 0, comment: L("良好")),
+            pieceDetail: CoachReport.DimensionDetail(title: L("乐曲维度：") + piece.displayName, metrics: [
+                CoachReport.Metric(label: L("旋律流畅度"), value: "90.0", note: L("音高与音色连贯平滑")),
+                CoachReport.Metric(label: L("力度层次"), value: "84.0", note: L("强弱对比与表情起伏")),
+                CoachReport.Metric(label: L("乐句连贯"), value: "88.0", note: L("手型与音符分离稳定"))
+            ]),
+            errorPoints: [
+                CoachReport.ErrorPoint(timeLabel: L("演奏中段"), issue: L("未检出明显错误"), detail: L("各项指标均在良好区间内"))
+            ],
+            suggestions: [
+                L("《春江花月夜》注重旋律的连贯与气息感，练习时以连奏与揉弦让乐句如歌般流畅。"),
+                L("《春江花月夜》加强力度层次，用渐强渐弱表现月夜的起伏与意境。"),
+                L("注意手指自然弯曲、虎口自然张开，让手型更接近标准演奏姿势。"),
+                L("演奏时保持速度稳定，有意识地避免无意识渐快或节奏松弛；可用节拍器辅助。"),
+                L("针对弱项做专项慢练，先求准再求快，循序渐进。")
+            ],
+            intro: piece.introduction,
+            emotionalComment: L("《春江花月夜》以柔美旋律描绘月夜春江，重在如歌的连贯与气韵。")
+        )
+    }
+}
+
 // MARK: - 端侧分析器
 
 /// 在演奏过程中持续累积 16 kHz 单声道采样（音频）与逐帧视频手型评估，

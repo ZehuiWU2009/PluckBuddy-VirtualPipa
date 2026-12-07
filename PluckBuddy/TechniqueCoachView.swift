@@ -21,53 +21,44 @@ struct TechniqueCoachView: View {
     /// 本次会话是否“听到过琵琶声”的锁存：第一个音出现即置 true，之后不再因
     /// 音符间隙门控短暂判非琵琶声而回落。true 之前四维评分固定保持全黑占位。
     @State private var hasHeardPipa = false
-    /// 无需琵琶的示范入口：弹出离线视频 + Vision 实时分析的演示页
-    @State private var showFingeringDemo = false
-    /// 无需琵琶的演奏入口：手势驱动虚拟琵琶（左手选音高，右手拨弦/扫弦）
-    @State private var showVirtualPlay = false
-    
+    /// 进模块先看《春江花月夜》演示，播完弹示范报告，再用对话框邀请进入 Play。
+    /// 和轮指花开 / 弹挑跑步同一套节奏，不再有「开始分析」手动开关。
+    @StateObject private var demoVideo = DemoVideoController(
+        resourceName: "spring_river_demo", wantsFrameOutput: true
+    )
+    /// 演示模式的指法分析：数据来自视频帧，不是摄像头。
+    @StateObject private var demoAnalyzer = DemoFingeringAnalyzer()
+    @State private var mode: Int = 0
+    @State private var demoReport: CoachReport?
+    @State private var showPlayInvite = false
+
     var body: some View {
         ZStack {
             // 深色背景
             Color.black.ignoresSafeArea()
-            
-        VStack(spacing: 16) {
-            // 摄像头预览区域
-            cameraPreviewSection
 
-                // 合并的检测结果和评估面板（常驻显示）
-                // 核心要求已压缩为面板顶部一行，不再单独占一块卡片
-                combinedEvaluationPanel
-                
-                Spacer()
-                
-                // 无需琵琶的示范入口（离线视频 + Vision 实时分析）
-                Button(action: { showFingeringDemo = true }) {
-                    Label("Reference Demo (no Pipa needed)", systemImage: "video.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(Color(.systemGray))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+            VStack(spacing: 16) {
+                if mode == 0 {
+                    demoSection
+                } else {
+                    cameraPreviewSection
+
+                    // 合并的检测结果和评估面板（摄像头数据）
+                    combinedEvaluationPanel(
+                        technique: displayTechnique,
+                        evaluation: displayEvaluation,
+                        status: viewModel.statusMessage,
+                        piece: viewModel.selectedPiece,
+                        hasEvidence: hasHeardPipa
+                    )
+
+                    Spacer()
+
+                    finishButton
                 }
-                .padding(.horizontal)
-
-                // 无需琵琶的演奏入口（手势驱动虚拟琵琶）
-                Button(action: { showVirtualPlay = true }) {
-                    Label("Play (no Pipa needed)", systemImage: "hand.raised.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(Color(.systemIndigo))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
-                .padding(.horizontal)
-
-                // 控制按钮
-                controlButton
             }
+
+            if showPlayInvite { playInviteCard }
         }
         .onChange(of: viewModel.detectedTechnique) { _, newValue in
             // 只在识别到明确技法时切换界面，未识别时保持当前显示
@@ -93,14 +84,30 @@ struct TechniqueCoachView: View {
                 displayEvaluation = nil
             }
         }
+        .onAppear {
+            if mode == 0 {
+                demoAnalyzer.reset()
+                demoVideo.prepare()
+            }
+        }
+        .onDisappear {
+            demoVideo.stop()
+        }
+        // 视频每推进 0.1 秒取当帧，跑同一套 Vision 21 点检测与评分。
+        .onChange(of: demoVideo.progress) { _, _ in
+            guard mode == 0 else { return }
+            demoAnalyzer.sample(from: demoVideo)
+        }
+        .onChange(of: demoVideo.didFinish) { _, finished in
+            // 演示播完立刻给一份示范报告，关掉报告再用对话框邀请用户自己试。
+            if finished { demoReport = .demoSpringRiver() }
+        }
+        .sheet(item: $demoReport) { report in
+            CoachReportView(report: report)
+                .onDisappear { showPlayInvite = true }
+        }
         .sheet(item: $viewModel.report) { report in
             CoachReportView(report: report)
-        }
-        .sheet(isPresented: $showFingeringDemo) {
-            FingeringDemoView()
-        }
-        .sheet(isPresented: $showVirtualPlay) {
-            VirtualPipaPlayView()
         }
         .alert("提示", isPresented: Binding(
             get: { viewModel.reportBlockedReason != nil },
@@ -131,12 +138,12 @@ struct TechniqueCoachView: View {
                     Image(systemName: "ellipsis.circle")
                         .foregroundStyle(.secondary)
                 }
-                .disabled(viewModel.isAnalyzing)
+                .disabled(mode == 0 || viewModel.isAnalyzing)
             }
 
-            // 中间：选中曲目名（取代导航标题），亮色显示，不用黑色
+            // 中间：演示阶段固定显示《春江花月夜》，进入 Play 后显示用户所选曲目
             ToolbarItem(placement: .principal) {
-                Text(viewModel.selectedPiece.displayName)
+                Text(mode == 0 ? L("春江花月夜") : viewModel.selectedPiece.displayName)
                     .font(.headline)
                     .foregroundStyle(.white)
             }
@@ -152,15 +159,6 @@ struct TechniqueCoachView: View {
                 CameraPreviewView(previewLayer: previewLayer)
                     .frame(height: 470)
                     .clipShape(RoundedRectangle(cornerRadius: 20))
-                
-                // ✨ 手部骨骼覆盖层
-                if let skeletonImage = viewModel.skeletonOverlayImage {
-                    Image(uiImage: skeletonImage)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(height: 470)
-                        .allowsHitTesting(false)  // 不拦截触摸事件
-                }
             } else {
                 // 占位视图
                 RoundedRectangle(cornerRadius: 20)
@@ -173,7 +171,7 @@ struct TechniqueCoachView: View {
                                 .foregroundStyle(.white.opacity(0.5))
                             
                             if !viewModel.isAnalyzing {
-                                Text(L("点击开始分析按钮启动摄像头"))
+                                Text(L("正在准备摄像头"))
                                     .font(.system(size: 14))
                                     .foregroundStyle(.white.opacity(0.85))
                             } else if viewModel.handPose == nil {
@@ -188,6 +186,21 @@ struct TechniqueCoachView: View {
                         }
                     )
             }
+
+            // Play 走无琵琶版本：摄像头上只叠四根弦和品，不画整张琴身。
+            // 几何与 VirtualPipaPlayView 共用，手指落点和画面里的弦不会各画各的。
+            virtualNeckOverlay
+                .frame(height: 470)
+                .allowsHitTesting(false)
+
+            // ✨ 手部骨骼覆盖层，放在弦和品之上。
+            if viewModel.isAnalyzing, let skeletonImage = viewModel.skeletonOverlayImage {
+                Image(uiImage: skeletonImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: 470)
+                    .allowsHitTesting(false)
+            }
         }
         .overlay(alignment: .bottom) {
             if viewModel.isAnalyzing {
@@ -199,6 +212,35 @@ struct TechniqueCoachView: View {
             }
         }
         .padding(.horizontal)
+    }
+
+    /// 无琵琶版本的指板线：四根竖弦 + 七个品，位置与虚拟琴控制器完全一致。
+    private var virtualNeckOverlay: some View {
+        Canvas { context, size in
+            let neck = VirtualPipaGeometry.neck
+            let x0 = neck.minX * size.width
+            let y0 = neck.minY * size.height
+            let neckW = neck.width * size.width
+            let neckH = neck.height * size.height
+            let strings = VirtualPipaGeometry.stringCount
+            let positions = VirtualPipaGeometry.positionCount
+
+            for i in 0...positions {
+                let y = y0 + neckH * CGFloat(i) / CGFloat(positions)
+                var path = Path()
+                path.move(to: CGPoint(x: x0, y: y))
+                path.addLine(to: CGPoint(x: x0 + neckW, y: y))
+                context.stroke(path, with: .color(.white.opacity(0.22)), lineWidth: 1)
+            }
+
+            for s in 0..<strings {
+                let x = x0 + neckW * CGFloat(s + 1) / CGFloat(strings + 1)
+                var path = Path()
+                path.move(to: CGPoint(x: x, y: y0))
+                path.addLine(to: CGPoint(x: x, y: y0 + neckH))
+                context.stroke(path, with: .color(.white.opacity(0.4)), lineWidth: 2)
+            }
+        }
     }
 
     /// 双手识别状态小徽标
@@ -222,10 +264,17 @@ struct TechniqueCoachView: View {
         )
     }
     
-    private var combinedEvaluationPanel: some View {
+    /// 同一块评估面板：Play 模式传摄像头数据，演示模式传视频帧数据。
+    private func combinedEvaluationPanel(
+        technique: TechniqueType,
+        evaluation: PostureEvaluation?,
+        status: String,
+        piece: PracticePiece,
+        hasEvidence: Bool
+    ) -> some View {
         VStack(spacing: 0) {
             // 顶部：单行轮播——选定乐曲时轮播乐曲文案，「指法基本功」轮播技法要求（32pt，不扩大）
-            RequirementStripView(technique: displayTechnique, piece: viewModel.selectedPiece)
+            RequirementStripView(technique: technique, piece: piece)
             
             // 分隔线
             Divider()
@@ -235,11 +284,11 @@ struct TechniqueCoachView: View {
                 // 左侧：检测信息
                 HStack(spacing: 12) {
                     // 技法图标
-                    Image(systemName: displayTechnique.icon)
+                    Image(systemName: technique.icon)
                         .font(.system(size: 26))
-                        .foregroundStyle(displayTechnique.color)
+                        .foregroundStyle(technique.color)
                         .frame(width: 40, height: 40)
-                        .background(displayTechnique.color.opacity(0.2))
+                        .background(technique.color.opacity(0.2))
                         .clipShape(Circle())
                     
                     // 检测信息三行：技法名 / 评分 / 状态
@@ -248,12 +297,12 @@ struct TechniqueCoachView: View {
                             Text(L("检测到:"))
                                 .font(.caption)
                                 .foregroundStyle(.white.opacity(0.7))
-                            Text(displayTechnique.displayName)
+                            Text(technique.displayName)
                                 .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(displayTechnique.color)
+                                .foregroundStyle(technique.color)
                         }
                         
-                        if let evaluation = displayEvaluation {
+                        if let evaluation = evaluation {
                             HStack(spacing: 3) {
                                 Image(systemName: "star.fill")
                                     .font(.caption)
@@ -264,7 +313,7 @@ struct TechniqueCoachView: View {
                             }
                         }
                         
-                        Text(viewModel.statusMessage)
+                        Text(status)
                             .font(.system(size: 12))
                             .foregroundStyle(.white.opacity(0.8))
                             .lineLimit(1)
@@ -289,7 +338,7 @@ struct TechniqueCoachView: View {
                             .foregroundStyle(.white)
                     }
                     
-                    if let evaluation = displayEvaluation {
+                    if let evaluation = evaluation {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 4) {
                                 ForEach(evaluation.suggestions.prefix(5), id: \.self) { suggestion in
@@ -315,7 +364,7 @@ struct TechniqueCoachView: View {
             VStack(spacing: 6) {
                 HStack(spacing: 6) {
                     ForEach(0..<2, id: \.self) { index in
-                        if let aspect = getStandardAspect(at: index) {
+                        if let aspect = getStandardAspect(at: index, evaluation: evaluation, hasEvidence: hasEvidence) {
                             FixedAspectView(aspect: aspect)
                         } else {
                             PlaceholderAspectView()
@@ -325,7 +374,7 @@ struct TechniqueCoachView: View {
                 
                 HStack(spacing: 6) {
                     ForEach(2..<4, id: \.self) { index in
-                        if let aspect = getStandardAspect(at: index) {
+                        if let aspect = getStandardAspect(at: index, evaluation: evaluation, hasEvidence: hasEvidence) {
                             FixedAspectView(aspect: aspect)
                         } else {
                             PlaceholderAspectView()
@@ -344,10 +393,14 @@ struct TechniqueCoachView: View {
     // MARK: - 获取标准评估维度
     
     /// 获取通用的4个固定评估维度
-    private func getStandardAspect(at index: Int) -> EvaluationAspect? {
-        // 没听到过琵琶声（hasHeardPipa 为 false）时保持全黑占位；
-        // 听到第一个音之后才出值，之后音符间隙沿用上一帧、不再全黑。
-        guard hasHeardPipa, let evaluation = displayEvaluation else {
+    private func getStandardAspect(
+        at index: Int,
+        evaluation: PostureEvaluation?,
+        hasEvidence: Bool
+    ) -> EvaluationAspect? {
+        // 没有证据（Play 未听到琵琶声 / 演示未检测到视频里的手）时保持全黑占位；
+        // 有证据之后音符间隙或瞬时丢手沿用上一帧，不再全黑。
+        guard hasEvidence, let evaluation = evaluation else {
             return nil
         }
         
@@ -498,42 +551,168 @@ struct TechniqueCoachView: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
     
+    // MARK: - 演示区
+
+    /// 进入模块先停在《春江花月夜》演示。点画面播放，播完下面的 onChange
+    /// 会弹示范报告，关掉报告再邀请用户进入 Play。
+    private var demoSection: some View {
+        VStack(spacing: 14) {
+            Text(String(format: L("示范演奏：%@"), L("春江花月夜")))
+                .font(.headline)
+                .foregroundStyle(.white)
+
+            ZStack(alignment: .bottomTrailing) {
+                if demoVideo.loadFailed {
+                    VStack(spacing: 10) {
+                        Image(systemName: "film.stack")
+                            .font(.system(size: 40))
+                            .foregroundStyle(.white.opacity(0.7))
+                        Text(L("演示视频即将上线"))
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.8))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 300)
+                } else {
+                    ZStack {
+                        DemoVideoView(controller: demoVideo)
+                        // 视频帧上直接画 21 点骨架，和画面同一坐标系。
+                        if let overlay = demoAnalyzer.overlayImage {
+                            Image(uiImage: overlay)
+                                .resizable()
+                                .scaledToFit()
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .frame(height: 300)
+                }
+
+                Button {
+                    if demoVideo.isPlaying {
+                        demoVideo.pause()
+                    } else {
+                        demoVideo.play()
+                    }
+                } label: {
+                    Image(systemName: demoVideo.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 50, height: 50)
+                        .background(Color.black.opacity(0.5), in: Circle())
+                }
+                .padding(16)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.16), lineWidth: 1))
+
+            // 与 Play 模式同一块面板，数据源换成视频帧分析结果。
+            combinedEvaluationPanel(
+                technique: demoAnalyzer.technique,
+                evaluation: demoAnalyzer.evaluation,
+                status: demoAnalyzer.status,
+                piece: .springRiver,
+                hasEvidence: demoAnalyzer.handDetected
+            )
+
+
+            Button { showPlayInvite = true } label: {
+                Text(L("自己试试"))
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Color.blue)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .padding(.horizontal)
+    }
+
+    // MARK: - Play 邀请对话框
+
+    /// 报告关闭后出现。选任意曲目立即开始摄像头分析；不选则按「指法基本功」开始。
+    private var playInviteCard: some View {
+        ZStack {
+            Color.black.opacity(0.55).ignoresSafeArea()
+                .onTapGesture { showPlayInvite = false }
+
+            VStack(spacing: 12) {
+                Text(L("要不要自己试一次？"))
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Text(L("选择曲目后自动开始；不选则从指法基本功开始。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(PracticePiece.allCases) { piece in
+                            Button { startPlay(with: piece) } label: {
+                                Text(piece.displayName)
+                                    .font(.subheadline)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+                .frame(maxHeight: 220)
+
+                Button { startPlay(with: .etude) } label: {
+                    Text(L("按指法基本功开始"))
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button(L("稍后再说"), role: .cancel) { showPlayInvite = false }
+                    .font(.subheadline)
+            }
+            .padding(20)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+            .padding(.horizontal, 28)
+        }
+    }
+
     // MARK: - 控制按钮
-    
-    private var controlButton: some View {
-        Button(action: toggleAnalysis) {
+
+    /// Play 阶段不再有「开始分析」：进入时已经自动开始，这里只负责收尾出报告。
+    private var finishButton: some View {
+        Button {
+            if viewModel.isAnalyzing { viewModel.stopAnalysis() }
+        } label: {
             HStack(spacing: 12) {
-                Image(systemName: viewModel.isAnalyzing ? "stop.fill" : "play.fill")
+                Image(systemName: "checkmark.circle.fill")
                     .font(.title3)
-                
-                Text(viewModel.isAnalyzing ? L("停止分析") : L("开始分析"))
+                Text(L("完成练习"))
                     .font(.title3)
                     .fontWeight(.semibold)
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 16)
-            .background(
-                viewModel.isAnalyzing
-                    ? Color.red
-                    : Color.blue
-            )
+            .background(Color.blue)
             .clipShape(RoundedRectangle(cornerRadius: 16))
         }
+        .disabled(!viewModel.isAnalyzing)
+        .opacity(viewModel.isAnalyzing ? 1 : 0.5)
         .padding(.horizontal)
         .padding(.bottom, 116)
     }
-    
+
     // MARK: - Actions
-    
-    private func toggleAnalysis() {
-        if viewModel.isAnalyzing {
-            viewModel.stopAnalysis()
-        } else {
-            Task {
-                await viewModel.startAnalysis()
-            }
-        }
+
+    private func startPlay(with piece: PracticePiece) {
+        // 提前进入 Play 时先把演示计时停掉，否则 12 秒后示范报告会盖到练习页上。
+        demoVideo.stop()
+        viewModel.selectedPiece = piece
+        showPlayInvite = false
+        mode = 1
+        Task { await viewModel.startAnalysis() }
     }
     
     // MARK: - Helper

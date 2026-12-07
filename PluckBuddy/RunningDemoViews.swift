@@ -210,6 +210,10 @@ final class DemoVideoController: ObservableObject {
 
     private let resourceName: String
     private let type: String
+    /// 是否需要按当前播放时间输出视频帧（指法教练演示模式的逐帧手部分析用）。
+    /// 默认关闭，其他三个演示模块不为此多付解码开销。
+    private let wantsFrameOutput: Bool
+    private var videoOutput: AVPlayerItemVideoOutput?
     /// 演示视频显示多少秒后自动切到 Play along。想缩短/加长只改这里。
     private let limitSeconds: TimeInterval
     /// 视频播完后停留多久再询问，留出看最后一帧的时间。
@@ -233,10 +237,20 @@ final class DemoVideoController: ObservableObject {
     private var accumulated: TimeInterval = 0
 
     init(resourceName: String = "pipa_performance", type: String = "mp4",
-         limitSeconds: TimeInterval = 12) {
+         limitSeconds: TimeInterval = 12, wantsFrameOutput: Bool = false) {
         self.resourceName = resourceName
         self.type = type
         self.limitSeconds = limitSeconds
+        self.wantsFrameOutput = wantsFrameOutput
+    }
+
+    /// 取当前播放时刻的画面帧，供 Vision 检测视频里的手指。
+    /// 没有输出（未开启、视频缺失、已停止）时返回 nil，分析器据此维持上一帧结果。
+    func currentFrame() -> CVPixelBuffer? {
+        guard let output = videoOutput, let item = player?.currentItem else { return nil }
+        let time = item.currentTime()
+        guard output.hasNewPixelBuffer(forItemTime: time) else { return nil }
+        return output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil)
     }
 
     /// 只加载、不播放：进演示模式时用，先把第一帧摆出来，等用户点播放。
@@ -302,6 +316,13 @@ final class DemoVideoController: ObservableObject {
         loadFailed = false
         let p = AVPlayer(url: url)
         p.isMuted = false
+        if wantsFrameOutput {
+            let out = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+            ])
+            p.currentItem?.add(out)
+            videoOutput = out
+        }
         // 不给 rate：rate 一赋值视频立刻就动了，这里要的就是停在第一帧。
         p.pause()
         player = p
@@ -388,6 +409,10 @@ final class DemoVideoController: ObservableObject {
     private func teardown() {
         cancelTimers()
         player?.pause()
+        if let output = videoOutput {
+            player?.currentItem?.remove(output)
+            videoOutput = nil
+        }
         player = nil
     }
 }

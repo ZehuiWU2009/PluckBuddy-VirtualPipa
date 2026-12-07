@@ -416,7 +416,6 @@
 "关闭" = "Close";
 "练习曲目" = "Practice Piece";
 "演奏时长" = "Performance Duration";
-"时长已计入综合得分，练习越充分分数越高" = "Practice duration sets your score band — 1 min for 90, 2 min for 92, 3 min for 95, 5 min near perfect";
 "综合得分" = "Overall Score";
 "总体评价" = "Overall Assessment";
 "技术维度得分" = "Technical Dimension Scores";
@@ -925,3 +924,12 @@
 "每组为双弦同音" = "Each course is a unison pair";
 "高音弦" = "re-entrant high string";
 "短共鸣弦" = "short drone string";
+"示范演奏：%@" = "Demo: %@";
+"演示视频即将上线" = "Demo video coming soon";
+"要不要自己试一次？" = "Want to try it yourself?";
+"选择曲目后自动开始；不选则从指法基本功开始。" = "Pick a piece to start right away, or begin with finger fundamentals.";
+"按指法基本功开始" = "Start with finger fundamentals";
+"稍后再说" = "Maybe later";
+"完成练习" = "Finish Practice";
+"自己试试" = "Try it yourself";
+"正在准备摄像头" = "Preparing the camera";

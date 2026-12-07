@@ -142,11 +142,6 @@ struct CoachReportView: View {
                         .font(.title3).fontWeight(.semibold)
                         .foregroundStyle(theme.headerForeground)
                         .monospacedDigit()
-                    Text(L("时长已计入综合得分，练习越充分分数越高"))
-                        .font(.system(size: 9))
-                        .foregroundStyle(theme.headerSecondaryForeground.opacity(0.85))
-                        .multilineTextAlignment(.trailing)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 

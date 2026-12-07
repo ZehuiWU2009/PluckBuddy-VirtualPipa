@@ -519,6 +519,25 @@ v1.0 through v1.3 were built as the Chinese edition between late September and e
 - On a fresh install the microphone prompt waits until the tuner page has settled. It used to appear halfway through the slide-in and split the transition in two. Once permission is granted, later visits start listening immediately
 - Tuning behaviour, string layout and waveforms are unchanged
 
+### v3.15 · Watch first, then play (2026-12-04)
+
+- The Smart Fingering Coach now follows the same rhythm as the other practice modules: it opens on a reference demo of Spring River Flower Moon Night, shows an evaluation report when the clip ends, then invites you into Play mode with a dialog
+- The Start Analysis button is gone. Picking a piece in the dialog starts the camera session immediately; choosing nothing starts with finger fundamentals. A Finish Practice button closes the session and produces your own report
+- The report shown after the demo is a sample that explains the evaluation dimensions. It is never written into the practice history
+- The demo slot looks for `spring_river_demo.mp4` in the app bundle. Until that clip is added, a placeholder is shown and the demo flow still runs
+
+### v3.16 · The demo watches its own hands (2026-12-07)
+
+- The Smart Fingering Coach demo now runs the same evaluation panel as Play mode. While the video plays, the app pulls the frame at the current playback time and detects the hand in that frame with the same 21-point Vision pipeline used by the camera path. The detected technique, four-dimension scores, suggestion list and status line follow the video, and a skeleton overlay is drawn on the picture itself.
+- The analysis runs off the main thread and is throttled to one frame in flight, so playback stays smooth. With no hand in view the panel keeps its last reading instead of flickering back to blanks; no hand at all keeps the four dimensions dark.
+- This is analysis of the person in the demo clip, not of the user. It needs `spring_river_demo.mp4` in the app bundle; the panel stays empty until the clip is added.
+
+### v3.17 · A fretboard without the instrument (2026-12-07)
+
+- Play mode in the Smart Fingering Coach now uses the no-instrument view. The camera feed carries only four strings and seven frets, with no instrument body drawn over it. The grid shares the exact geometry of the Virtual Pipa play screen, so the hand and the lines stay aligned.
+- The hand skeleton stays on top of the grid. The left and right hand badges, the four-dimension panel and the report flow are unchanged. This grid only draws; it starts no second camera and no sound engine.
+- The footnote explaining how practice duration sets the score band is gone from the evaluation report. English, Simplified Chinese and Traditional Chinese are all cleaned up. Scoring itself did not change.
+
 ## Known Limitations / To Be Improved
 
 - Classifier precision is still limited by the training data distribution. If the real-device console shows `rms > 0.05` but `pipa < 0.3`, the model's discriminative power is insufficient for the current microphone sound quality, and it needs to be retrained with the Create ML Sound Analysis template (≥ 30 clips of 16 kHz audio per class; a clearly better model can usually be produced within 30 minutes)
@@ -1044,6 +1063,25 @@ v1.0 到 v1.3 是 2026 年 9 月底到 10 月初以中文版形态走完的四�
 - 音频会话配置、音频引擎构造和输入节点读取都挪到后台队列，首次连接音频硬件的耗时不再占用主线程
 - 首次安装时，麦克风授权弹窗会等页面站稳后再出现，不再把左滑推入动画劈成两半。已经授权过的话，进页面立刻开始收音，没有额外等待
 - 调音逻辑、弦列布局和波形显示都没有变化
+
+### v3.15 · 先看演示，再自己弹(2026-12-04)
+
+- 智能指法教练改成和其他练习模块一样的节奏：进来先看《春江花月夜》演示视频，播完自动弹出评价报告，再用对话框邀请用户进入 Play 模式
+- 「开始分析」按钮拿掉。对话框里选好曲目就直接开始摄像头分析；不选则按「指法基本功」开始。练习结束点「完成练习」出自己的评价报告
+- 演示结束后的报告只是示例，用来说明评价维度，不会写进「我的成绩」历史
+- 演示视频位读取工程里的 `spring_river_demo.mp4`。文件加入前页面显示占位，演示与报告流程照常走完
+
+### v3.16 · 演示视频自己分析手(2026-12-07)
+
+- 智能指法教练的演示模式现在也有 Play 模式那一整块指法分析面板。视频播放时按当前时间取帧，用和摄像头路径相同的 Vision 21 关键点管线检测画面里的手，识别的技法、四维评分、改进建议和状态行都跟着视频走，骨架直接叠在画面上。
+- 分析放在后台线程，且同时只处理一帧，播放不受影响。画面里瞬时没有手时面板沿用上一次结果，不再整块闪动；始终检测不到手时四个维度保持暗色占位。
+- 这里分析的是演示视频里的人，不是用户本人。需要把 `spring_river_demo.mp4` 加入工程，视频缺失时面板保持空白。
+
+### v3.17 · Play 模式换成无琴指板(2026-12-07)
+
+- 智能指法教练的 Play 模式改用无琴版本：摄像头画面上只叠四根弦和品线，不再画整张琴身。指板几何与虚拟琴演奏页共用一套坐标，手和弦不会错位。
+- 手部骨架仍在弦和品之上，左右手徽标、四维评估面板和报告流程都不变。这层指板只负责显示，不另起摄像头，也不启动声音引擎。
+- 评价报告里说明时长如何决定分数档位的那行小字删掉，英文、简体中文和繁体中文一起清掉。评分逻辑没有变化。
 
 ## 已知限制 / 待改进
 
