@@ -538,6 +538,13 @@ v1.0 through v1.3 were built as the Chinese edition between late September and e
 - The hand skeleton stays on top of the grid. The left and right hand badges, the four-dimension panel and the report flow are unchanged. This grid only draws; it starts no second camera and no sound engine.
 - The footnote explaining how practice duration sets the score band is gone from the evaluation report. English, Simplified Chinese and Traditional Chinese are all cleaned up. Scoring itself did not change.
 
+### v3.18 · Play mode sounds, sweeps stop firing on their own (2026-12-08)
+
+- Play mode is no longer silent. The hand detection that feeds the coaching scores now also drives the same neck logic as the Virtual Pipa screen, so a right-hand stroke across a string sounds it and a left hand on a fret places the marker. The coach reuses the frame it already analysed, so no second camera and no second Vision pass is started.
+- The audio session in coach mode is play-and-record. Microphone capture for the technique classifier and playback of the virtual instrument share one session instead of taking turns, and the classifier gives the session back when the practice ends.
+- The classifier engine now starts and stops on its own serial queue. Session setup used to run on whichever thread made the call, which the Thread Performance Checker reported as an audio-session hang risk on the main thread.
+- A sweep is now read from a short wrist trajectory instead of a single frame-to-frame jump. The wrist reading is dropped when confidence is low or when it lands further from the fingertips than a real wrist can be, the trajectory needs at least three samples over 0.12 seconds with small, same-direction steps, and it has to cross the neck band that is actually drawn. A joint that flickers to the far side of the frame can no longer set all four strings ringing at once.
+
 ## Known Limitations / To Be Improved
 
 - Classifier precision is still limited by the training data distribution. If the real-device console shows `rms > 0.05` but `pipa < 0.3`, the model's discriminative power is insufficient for the current microphone sound quality, and it needs to be retrained with the Create ML Sound Analysis template (≥ 30 clips of 16 kHz audio per class; a clearly better model can usually be produced within 30 minutes)
@@ -1082,6 +1089,13 @@ v1.0 到 v1.3 是 2026 年 9 月底到 10 月初以中文版形态走完的四�
 - 智能指法教练的 Play 模式改用无琴版本：摄像头画面上只叠四根弦和品线，不再画整张琴身。指板几何与虚拟琴演奏页共用一套坐标，手和弦不会错位。
 - 手部骨架仍在弦和品之上，左右手徽标、四维评估面板和报告流程都不变。这层指板只负责显示，不另起摄像头，也不启动声音引擎。
 - 评价报告里说明时长如何决定分数档位的那行小字删掉，英文、简体中文和繁体中文一起清掉。评分逻辑没有变化。
+
+### v3.18 · Play 模式能弹出声，扫弦不再自己乱响(2026-12-08)
+
+- Play 模式不再只是画面。给评分用的那份手部检测结果，现在同时喂给虚拟琴演奏页那套过弦判定：右手从弦上划过就发声，左手按品就落一个定位点。用的是教练页已经分析过的那一帧，不另开摄像头，也不再跑一遍 Vision。
+- 教练模式的音频会话改成可录可播。技法分类要收音，虚拟琴要出声，两者共用一条会话而不是互相抢，练习结束时会话会还回去。
+- 技法分类引擎的启动和停止挪到自己那条串行队列。之前会话配置跟着调用线程走，从主线程进来就会被性能检查工具报成音频会话卡顿风险。
+- 扫弦改成看一小段手腕轨迹，不再比较相邻两帧的差。手腕读数置信度低、或者离五指指尖远到不可能是真手腕，直接不用；轨迹要至少三个采样点、跨过 0.12 秒、每步都是小幅同向位移，而且真的横跨画出来的琴颈。关键点偶尔闪到画面另一侧，不会再把四根弦一起拨响。
 
 ## 已知限制 / 待改进
 

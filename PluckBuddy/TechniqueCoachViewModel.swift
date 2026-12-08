@@ -25,7 +25,13 @@ class TechniqueCoachViewModel: ObservableObject {
     
     /// 当前手部姿势数据
     @Published var handPose: HandPoseData?
-    
+
+    /// 原始 21 点手部数据，供虚拟指板按真实手指轨迹发声复用。
+    @Published var detectedHands: [DetectedHand] = []
+
+    /// 当前摄像头画幅，虚拟指板据此与骨骼覆盖层对齐。
+    @Published var cameraFrameSize: CGSize = .zero
+
     /// 是否检测到用户左手（用于界面显示双手识别状态）
     @Published var leftHandDetected: Bool = false
     /// 是否检测到用户右手（指法分类以右手为准）
@@ -240,6 +246,7 @@ class TechniqueCoachViewModel: ObservableObject {
             statusMessage = L("未听到持续的琵琶声，请连续弹奏一段后再试")
             detectedTechnique = .unknown
             handPose = nil
+            detectedHands = []
             leftHandDetected = false
             rightHandDetected = false
             currentEvaluation = nil
@@ -261,6 +268,7 @@ class TechniqueCoachViewModel: ObservableObject {
         // 重置状态
         detectedTechnique = .unknown
         handPose = nil
+        detectedHands = []
         leftHandDetected = false
         rightHandDetected = false
         currentEvaluation = nil
@@ -277,8 +285,12 @@ class TechniqueCoachViewModel: ObservableObject {
     
     /// 处理每一帧视频
     private func processFrame(_ pixelBuffer: CVPixelBuffer) async {
+        cameraFrameSize = CGSize(width: CVPixelBufferGetWidth(pixelBuffer),
+                                 height: CVPixelBufferGetHeight(pixelBuffer))
+
         // 1. 检测双手（最多 2 只）
         let hands = await handPoseAnalyzer.analyzeHands(in: pixelBuffer)
+        detectedHands = handPoseAnalyzer.latestDetectedHands
         guard !hands.isEmpty else {
             // 未检测到手部
             if detectedTechnique != .unknown {
@@ -773,7 +785,7 @@ class TechniqueCoachViewModel: ObservableObject {
         }
         
         do {
-            try soundClassifier.start()
+            try await soundClassifier.start()
             print("🎧 声音分类已启动：Core ML PipaSoundClassifier，16 kHz 端侧推理")
         } catch {
             print("❌ 声音分类启动失败: \(error.localizedDescription)")
@@ -903,15 +915,21 @@ struct EvaluationAspect: Equatable {
 /// 手部姿势分析器
 class HandPoseAnalyzer {
     private let extractor = HandPoseExtractor()
-    
+
+    /// 同一帧的原始 21 点数据。虚拟指板直接用它判断手指过弦，
+    /// 避免为了发声再跑一遍 Vision。
+    var latestDetectedHands: [DetectedHand] = []
+
     /// 分析视频帧中的所有手，返回每只手的 HandPoseData（含左右标记）
     func analyzeHands(in pixelBuffer: CVPixelBuffer) async -> [HandPoseData] {
         // 使用 Vision 框架检测手部关键点（最多 2 只手）
         guard let hands = try? await extractor.extractHands(from: pixelBuffer),
               !hands.isEmpty else {
             print("⚠️ 未检测到手部关键点")  // 调试日志
+            latestDetectedHands = []
             return []
         }
+        latestDetectedHands = hands
 
         return hands.map { detected in
             let kp = detected.keypoints
@@ -1354,74 +1372,88 @@ final class PipaSoundClassifierEngine: @unchecked Sendable {
         queue.sync { resultHandler = handler }
     }
     
-    func start() throws {
-        var failure: Error?
-        
-        queue.sync {
-            guard !isRunning, model != nil else { return }
-            
-            let session = AVAudioSession.sharedInstance()
-            do {
-                // 与调音器 AudioManager 使用同一套会话配置：可录音也可外放（节拍器/示范音），
-                // 且允许与其他音频混播，避免把会话切成纯录音后打断正在播放的声音
-                try session.setCategory(.playAndRecord, mode: .measurement, options: [.mixWithOthers, .defaultToSpeaker])
-                try session.setActive(true)
-                didActivateSession = true
-            } catch {
-                failure = error
-                return
+    /// 启动采集。
+    ///
+    /// 会话配置（setCategory / setActive）和 `AVAudioEngine` 首次启动都是同步
+    /// 阻塞调用。原先用 `queue.sync` 包着，看起来像“放到了后台”，但 `sync` 只是
+    /// 借用调用线程执行，调用方在主线时它就在主线程上跑，Thread Performance
+    /// Checker 会直接把这几处报成 “AVAudioSession Hang Risk”。改成 `queue.async`
+    /// 加 continuation：整段真正落到后台串行队列，调用方 `await` 到启动完成。
+    func start() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            queue.async {
+                do {
+                    try self.startLocked()
+                    continuation.resume()
+                } catch {
+                    continuation.resume(throwing: error)
+                }
             }
-            
-            let audioEngine = AVAudioEngine()
-            let input = audioEngine.inputNode
-            // 关键点：tap 必须使用输入节点自身的输出格式（真机实测为 48 kHz）。
-            // 若在这里指定成模型需要的 16 kHz，AVAudioEngine 会抛
-            // "Failed to create tap due to format mismatch" 并终止进程。
-            // 因此改为按硬件格式采集，降到 16 kHz 的步骤放到回调里用软件完成。
-            let inputFormat = input.outputFormat(forBus: 0)
-            print("🎤 声音分类采集格式：\(inputFormat.sampleRate) Hz / \(inputFormat.channelCount) 声道")
-            
-            let sampleHandler = self.onSamples
-            input.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, _ in
-                guard let self else { return }
-                let samples = Self.monoSamples(from: buffer, targetSampleRate: Self.sampleRate)
-                sampleHandler?(samples)
-                self.queue.async { self.append(samples) }
-            }
-            
-            do {
-                try audioEngine.start()
-            } catch {
-                input.removeTap(onBus: 0)
-                failure = error
-                return
-            }
-            
-            engine = audioEngine
-            pendingSamples.removeAll()
-            recentProbabilities.removeAll()
-            isRunning = true
-        }
-        
-        if let failure {
-            throw failure
         }
     }
     
+    /// 只能在 `queue` 上调用。
+    private func startLocked() throws {
+        guard !isRunning, model != nil else { return }
+        
+        let session = AVAudioSession.sharedInstance()
+        // 与调音器 AudioManager 使用同一套会话配置：可录音也可外放（节拍器/示范音），
+        // 且允许与其他音频混播，避免把会话切成纯录音后打断正在播放的声音
+        try session.setCategory(.playAndRecord, mode: .measurement, options: [.mixWithOthers, .defaultToSpeaker])
+        try session.setActive(true)
+        didActivateSession = true
+        
+        let audioEngine = AVAudioEngine()
+        let input = audioEngine.inputNode
+        // 关键点：tap 必须使用输入节点自身的输出格式（真机实测为 48 kHz）。
+        // 若在这里指定成模型需要的 16 kHz，AVAudioEngine 会抛
+        // "Failed to create tap due to format mismatch" 并终止进程。
+        // 因此改为按硬件格式采集，降到 16 kHz 的步骤放到回调里用软件完成。
+        let inputFormat = input.outputFormat(forBus: 0)
+        print("🎤 声音分类采集格式：\(inputFormat.sampleRate) Hz / \(inputFormat.channelCount) 声道")
+        
+        let sampleHandler = self.onSamples
+        input.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, _ in
+            guard let self else { return }
+            let samples = Self.monoSamples(from: buffer, targetSampleRate: Self.sampleRate)
+            sampleHandler?(samples)
+            self.queue.async { self.append(samples) }
+        }
+        
+        do {
+            try audioEngine.start()
+        } catch {
+            input.removeTap(onBus: 0)
+            // 引擎没起来就把会话还回去，别留一个空激活的会话占着音频硬件。
+            try? session.setActive(false)
+            didActivateSession = false
+            throw error
+        }
+        
+        engine = audioEngine
+        pendingSamples.removeAll()
+        recentProbabilities.removeAll()
+        isRunning = true
+    }
+    
+    /// 停止采集。同样不在调用线程上同步做 `setActive(false)`，交给串行队列。
+    /// 停止与启动共用一条队列，提交顺序就是执行顺序，不会出现“先起后停”。
     func stop() {
-        queue.sync {
-            guard isRunning else { return }
-            engine?.inputNode.removeTap(onBus: 0)
-            engine?.stop()
-            engine = nil
-            pendingSamples.removeAll()
-            recentProbabilities.removeAll()
-            isRunning = false
-            // 只有这次采集确实是我们激活的会话才去关闭，避免误伤调音器还在用的会话
-            if didActivateSession {
-                try? AVAudioSession.sharedInstance().setActive(false)
-                didActivateSession = false
-            }
+        queue.async { self.stopLocked() }
+    }
+    
+    private func stopLocked() {
+        guard isRunning else { return }
+        engine?.inputNode.removeTap(onBus: 0)
+        engine?.stop()
+        engine = nil
+        pendingSamples.removeAll()
+        recentProbabilities.removeAll()
+        isRunning = false
+        // 只有这次采集确实是我们激活的会话才去关闭，避免误伤调音器还在用的会话
+        if didActivateSession {
+            try? AVAudioSession.sharedInstance().setActive(false)
+            didActivateSession = false
         }
     }
     

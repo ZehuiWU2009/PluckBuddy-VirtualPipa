@@ -38,6 +38,11 @@ final class VirtualPipaEngine: ObservableObject {
     private enum StartState { case idle, starting, started, failed }
     private var startState: StartState = .idle
 
+    /// Standalone Virtual Pipa playback needs only output. Inside the Smart
+    /// Fingering Coach the same session must also keep the microphone tap alive
+    /// for the sound gate, so playback uses playAndRecord instead.
+    private var keepMicrophoneAlive = false
+
     /// Surfaced in the UI when the audio session refuses to start, so a silent
     /// instrument is never mistaken for a broken view.
     @Published var startupError: String?
@@ -55,6 +60,12 @@ final class VirtualPipaEngine: ObservableObject {
 
     private init() {}
 
+    /// Call before `ensureStarted()` when the coach needs the virtual strings
+    /// and the live microphone at the same time.
+    func configureForTechniqueCoach(_ enabled: Bool) {
+        keepMicrophoneAlive = enabled
+    }
+
     @discardableResult
     func ensureStarted() -> Bool {
         switch startState {
@@ -69,11 +80,13 @@ final class VirtualPipaEngine: ObservableObject {
             // called on the main thread.
             let gain = masterGain
             let bright = brightness
+            let keepMic = keepMicrophoneAlive
             startState = .starting
             Task { [weak self] in
                 guard let self else { return }
                 do {
-                    try await self.startOffMain(masterGain: gain, brightness: bright)
+                    try await self.startOffMain(masterGain: gain, brightness: bright,
+                                                keepMicrophoneAlive: keepMic)
                 } catch {
                     self.reportStartError(error)
                     self.startState = .failed
@@ -86,7 +99,8 @@ final class VirtualPipaEngine: ObservableObject {
     /// Blocking setup (audio session + AVAudioEngine graph) — runs entirely off
     /// the main actor. It reads nothing from `self` except the captured `engine`,
     /// and hands the live kernel/source back to the main actor on success.
-    private func startOffMain(masterGain: Float, brightness: Double) async throws {
+    private func startOffMain(masterGain: Float, brightness: Double,
+                              keepMicrophoneAlive: Bool) async throws {
         let engine = self.engine
         let preferredSampleRate = self.preferredSampleRate
 
@@ -94,9 +108,17 @@ final class VirtualPipaEngine: ObservableObject {
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
                     let session = AVAudioSession.sharedInstance()
-                    // Playback only: no microphone permission, so the offline
-                    // experience never prompts for recording access.
-                    try session.setCategory(.playback, options: [.mixWithOthers])
+                    if keepMicrophoneAlive {
+                        // The coach is already recording for its sound gate.
+                        // Switching to .playback here would tear that tap down,
+                        // so keep the session in playAndRecord and mix both.
+                        try session.setCategory(.playAndRecord, mode: .measurement,
+                                                options: [.mixWithOthers, .defaultToSpeaker])
+                    } else {
+                        // Standalone Virtual Pipa: output only, no recording
+                        // permission needed for the no-instrument experience.
+                        try session.setCategory(.playback, options: [.mixWithOthers])
+                    }
                     try session.setPreferredSampleRate(preferredSampleRate)
                     try session.setActive(true)
 

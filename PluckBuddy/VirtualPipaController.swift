@@ -124,6 +124,17 @@ class VirtualPipaController: ObservableObject {
     /// Normalized horizontal wrist travel that counts as a sweep across strings.
     private let sweepDxThreshold: CGFloat = 0.35
     private let sweepDebounce: TimeInterval = 0.40
+    /// 手腕读数的置信度下限。Vision 对看不见的关节照样返回一个点，只是置信度
+    /// 接近 0；右手腕被猜到画面左侧时，一帧就能横跨半个屏，读成扫弦。
+    private let wristConfidenceFloor = 0.4
+    /// 手腕离五指指尖均值超过这个距离，就不是手腕，是 Vision 编出来的点。
+    private let handRadiusLimit: CGFloat = 0.30
+    /// 扫弦的手腕轨迹窗口：真扫弦是 0.1 秒以上的连续横移，不是一帧的瞬移。
+    private static let wristTrailWindow: TimeInterval = 0.30
+    private static let wristTrailMinSpan: TimeInterval = 0.12
+    private static let wristTrailMinSamples = 3
+    /// 窗口内相邻两帧允许的最大横移；超过就是关键点跳了，不是手在动。
+    private static let wristJumpLimit: CGFloat = 0.22
     /// How long the neck may go unpressed before the selection is released and
     /// plucks return to the open string. Long enough to ride out a dropped hand
     /// detection or a fingertip skimming the neck edge, short enough that
@@ -151,6 +162,12 @@ class VirtualPipaController: ObservableObject {
         let joint: String
     }
 
+    /// 手腕轨迹上的一个采样点。
+    private struct WristSample {
+        let time: Date
+        let point: CGPoint
+    }
+
     /// Previous position per **finger** (not per joint), so a finger that has to
     /// be read through a joint further back this frame keeps one continuous
     /// history instead of jumping between points.
@@ -159,6 +176,9 @@ class VirtualPipaController: ObservableObject {
     /// wheel isn't throttled by the previous finger's pluck.
     private var lastPluckByFinger: [String: Date] = [:]
     private var rightWristPrev: CGPoint?
+    /// 右手腕最近 0.3 秒的可信位置。扫弦按窗口整体位移判定，不看单帧差值：
+    /// 单帧差值分不清"手扫过去"和"关键点跳到画面另一边"。
+    private var wristTrail: [WristSample] = []
     private var lastSweep = Date.distantPast
     /// Last frame a left fingertip was mapped onto the neck. Drives the release
     /// back to the open string when the hand stops pressing.
@@ -235,7 +255,6 @@ class VirtualPipaController: ObservableObject {
     }
 
     func start() {
-        engineError = nil
         camera.onFrameCapture = { [weak self] buffer in
             Task { [weak self] in
                 guard let self else { return }
@@ -246,26 +265,44 @@ class VirtualPipaController: ObservableObject {
         }
         camera.configureSession()
         camera.startSession()
-        // Kick off the engine start on a background thread (the engine owns the
-        // async start). Any failure surfaces through `engineError` via the
-        // subscription above, so the initial `false` is not an error — don't
-        // treat it as one.
+        startAudio(keepMicrophone: false)
+    }
+
+    /// Start only the renderer. The Smart Fingering Coach already owns the
+    /// camera and hands, so it calls this instead of `start()` and feeds frames
+    /// through `consume(_:)`. `keepMicrophone` keeps the sound gate alive there.
+    func startAudio(keepMicrophone: Bool) {
+        engineError = nil
+        VirtualPipaEngine.shared.configureForTechniqueCoach(keepMicrophone)
+        if VirtualPipaEngine.shared.isRunning {
+            VirtualPipaEngine.shared.stop()
+        }
         VirtualPipaEngine.shared.ensureStarted()
         isRunning = true
+    }
+
+    func stopAudio() {
+        VirtualPipaEngine.shared.stop()
+        isRunning = false
+        resetGestureMemory()
     }
 
     func stop() {
         camera.stopSession()
         camera.onFrameCapture = nil
-        VirtualPipaEngine.shared.stop()
-        isRunning = false
+        stopAudio()
+    }
+
+    private func resetGestureMemory() {
         hands = []
         selection = nil
         noteLabel = ""
         rightWristPrev = nil
+        wristTrail.removeAll()
         rightFingerPrev.removeAll()
         lastPluckByFinger.removeAll()
         lastSelectionSeen = Date.distantPast
+        lastSweep = Date.distantPast
     }
 
     /// Re-attempt only the audio engine after a recoverable failure (e.g. another
@@ -280,7 +317,7 @@ class VirtualPipaController: ObservableObject {
 
     // MARK: - Per-frame processing (main actor)
 
-    private func consume(_ detected: [DetectedHand]) {
+    func consume(_ detected: [DetectedHand]) {
         hands = detected
         let now = Date()
 
@@ -317,13 +354,10 @@ class VirtualPipaController: ObservableObject {
         // one finger doesn't gate the next.
         guard let right = detected.first(where: { $0.chirality == .right }) else {
             rightWristPrev = nil
+            wristTrail.removeAll()
             rightFingerPrev.removeAll()
             lastPluckByFinger.removeAll()
             return
-        }
-
-        func located(_ name: String) -> CGPoint? {
-            right.keypoints.first { $0.name == name }?.location
         }
 
         // Where each finger is read this frame. Built once and used for both the
@@ -337,24 +371,65 @@ class VirtualPipaController: ObservableObject {
             }
         }
 
-        let wrist = located("wrist")
+        // Vision normalises x by the frame width and y by its height, so both
+        // axes are brought onto the width's ruler before anything is compared.
+        let yScale = right.imageSize.width > 0 && right.imageSize.height > 0
+            ? right.imageSize.height / right.imageSize.width
+            : 1
+
+        // 右手腕读数：置信度不够、或离五指太远，就当作没有读到。
+        // 这个点跳一次，下面就会把一帧的位移当成扫弦，四根弦一起响。
+        let wrist = Self.rightWrist(in: right, yScale: yScale,
+                                    confidenceFloor: wristConfidenceFloor,
+                                    radiusLimit: handRadiusLimit)
+
+        if let wrist {
+            wristTrail.append(WristSample(time: now, point: wrist))
+        }
+        wristTrail.removeAll { now.timeIntervalSince($0.time) > Self.wristTrailWindow }
 
         // Strum: a fast horizontal wrist move. Consume the sweep either way so
         // it is never misread as a pluck. With a fret held it only sounds when
         // the sweep starts on the string the left hand selected; with no fret
         // held the whole neck is four open strings, so any sweep is a sweep.
-        if let w = wrist, let pw = rightWristPrev,
-           abs(w.x - pw.x) > sweepDxThreshold,
+        //
+        // 判定用 0.3 秒的轨迹窗口，不用单帧差值：真扫弦是连续一个方向的横移，
+        // 关键点跳变会在窗口里留下一步大跳。单帧判定时，右手腕偶尔被 Vision
+        // 猜到画面左侧，一帧位移就超过阈值，整把琴被当成扫弦拨响。
+        if wrist != nil,
+           let first = wristTrail.first,
+           let last = wristTrail.last,
+           wristTrail.count >= Self.wristTrailMinSamples,
+           now.timeIntervalSince(first.time) >= Self.wristTrailMinSpan,
            now.timeIntervalSince(lastSweep) > sweepDebounce {
-            let startsOn = Self.stringForX(pw.x, reversed: stringOrderReversed)
-            if selection == nil || startsOn == selection?.string {
-                VirtualPipaEngine.shared.strum(ascending: w.x - pw.x > 0, velocity: 0.78)
+            let dx = last.point.x - first.point.x
+            let dy = (last.point.y - first.point.y) * yScale
+            var sameDirection = true
+            var biggestStep: CGFloat = 0
+            for i in 1..<wristTrail.count {
+                let step = wristTrail[i].point.x - wristTrail[i - 1].point.x
+                biggestStep = max(biggestStep, abs(step))
+                if step * dx < 0, abs(step) > Self.pluckDirectionFloor {
+                    sameDirection = false
+                }
             }
-            lastSweep = now
-            rightWristPrev = w
-            // Snapshot the fingers so the wrist sweep isn't misread as a pluck.
-            rightFingerPrev = samples
-            return
+            if abs(dx) > sweepDxThreshold,
+               abs(dx) > abs(dy),
+               sameDirection,
+               biggestStep < Self.wristJumpLimit,
+               Self.crossesNeck(fromX: first.point.x, toX: last.point.x),
+               Self.isOverNeckBand(y: 1 - last.point.y) {
+                let startsOn = Self.stringForX(first.point.x, reversed: stringOrderReversed)
+                if selection == nil || startsOn == selection?.string {
+                    VirtualPipaEngine.shared.strum(ascending: dx > 0, velocity: 0.78)
+                }
+                lastSweep = now
+                wristTrail.removeAll()
+                rightWristPrev = wrist
+                // Snapshot the fingers so the wrist sweep isn't misread as a pluck.
+                rightFingerPrev = samples
+                return
+            }
         }
 
         // Pluck: the finger travelling furthest this frame fires once, if its
@@ -374,11 +449,6 @@ class VirtualPipaController: ObservableObject {
         // plucked string sounds open. The right hand picks the string, never the
         // pitch.
         //
-        // Vision normalises x by the frame width and y by its height, so both
-        // axes are brought onto the width's ruler before anything is compared.
-        let yScale = right.imageSize.width > 0 && right.imageSize.height > 0
-            ? right.imageSize.height / right.imageSize.width
-            : 1
         let armMoving = (wrist.flatMap { w in
             rightWristPrev.map { hypot(w.x - $0.x, (w.y - $0.y) * yScale) }
         } ?? 0) > armMotionThreshold
@@ -459,6 +529,51 @@ class VirtualPipaController: ObservableObject {
     }
 
     // MARK: - Mapping helpers
+
+    /// 右手腕的可信读数，读不到或不可信时返回 nil。
+    ///
+    /// 两道门。一是置信度：Vision 对看不见的关节照样返回一个位置，只是置信度
+    /// 接近 0。二是位置：手腕永远离五指指尖不超过一只手的距离，差得远就说明
+    /// 这个点是被猜出来的。放过任一种，腕点就会在一帧里从画面右侧跳到左侧，
+    /// 被扫弦判定读成一次横掠，四根空弦一起响。
+    private static func rightWrist(in hand: DetectedHand,
+                                   yScale: CGFloat,
+                                   confidenceFloor: Double,
+                                   radiusLimit: CGFloat) -> CGPoint? {
+        guard let raw = hand.keypoints.first(where: { $0.name == "wrist" }),
+              raw.confidence >= confidenceFloor else { return nil }
+
+        let tips = ["thumbTip", "indexTip", "middleTip", "ringTip", "littleTip"]
+            .compactMap { name -> CGPoint? in
+                guard let kp = hand.keypoints.first(where: { $0.name == name }),
+                      kp.confidence >= 0.3 else { return nil }
+                return kp.location
+            }
+        // 指尖都读不到时无法核对位置，宁可当作没读到手，也不放一个可能错的
+        // 腕点去触发扫弦。
+        guard tips.count >= 2 else { return nil }
+
+        let sum = tips.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.x, y: $0.y + $1.y) }
+        let center = CGPoint(x: sum.x / CGFloat(tips.count), y: sum.y / CGFloat(tips.count))
+        let dx = raw.location.x - center.x
+        let dy = (raw.location.y - center.y) * yScale
+        guard hypot(dx, dy) < radiusLimit else { return nil }
+        return raw.location
+    }
+
+    /// 这一段横移有没有横跨画出来的琴颈：扫弦总在弦上发生，手在画面底部
+    /// 挥一下不该把整把琴扫响。
+    private static func crossesNeck(fromX x0: CGFloat, toX x1: CGFloat) -> Bool {
+        let neck = VirtualPipaGeometry.neck
+        return max(x0, x1) >= neck.minX && min(x0, x1) <= neck.maxX
+    }
+
+    /// 手腕是否落在琴颈那条带子的高度上（上下各留一点余量）。
+    private static func isOverNeckBand(y: CGFloat) -> Bool {
+        let neck = VirtualPipaGeometry.neck
+        let margin: CGFloat = 0.10
+        return y >= neck.minY - margin && y <= neck.maxY + margin
+    }
 
     /// The joint that stands for a finger's tip this frame: the first one in the
     /// chain Vision is actually confident about.

@@ -11,7 +11,9 @@ import Combine
 /// 智能指法教练主界面
 struct TechniqueCoachView: View {
     @StateObject private var viewModel = TechniqueCoachViewModel()
-    
+    /// Play 模式的无琴指板：只借它的手势判定与合成引擎，摄像头和手部检测仍由 viewModel 负责。
+    @StateObject private var virtualPipa = VirtualPipaController()
+
     /// 界面固定展示的技法：识别到新技法时更新，识别丢失时沿用上一次。
     /// 直接绑定 viewModel.detectedTechnique 会在「识别到」与「未识别」之间抖动，
     /// 导致下方要求条与评估面板整块闪进闪出。
@@ -86,12 +88,34 @@ struct TechniqueCoachView: View {
         }
         .onAppear {
             if mode == 0 {
-                demoAnalyzer.reset()
-                demoVideo.prepare()
+                // 这两个方法都会改 @StateObject 的 @Published。onAppear 发生在
+                // 视图更新事务里，直接改会触发 "Publishing changes from within
+                // view updates"，推迟一拍等事务结束再执行。
+                DispatchQueue.main.async {
+                    demoAnalyzer.reset()
+                    demoVideo.prepare()
+                }
             }
         }
         .onDisappear {
-            demoVideo.stop()
+            // 同理：停止播放和停止引擎都会发布状态变化，不能留在更新事务里。
+            DispatchQueue.main.async {
+                demoVideo.stop()
+                virtualPipa.stopAudio()
+            }
+        }
+        // Play 模式复用同一帧的手部检测结果：视觉评分和虚拟琴发声共用一只手，
+        // 不另开摄像头，也不再跑一遍 Vision。
+        .onReceive(viewModel.$detectedHands) { hands in
+            guard mode == 1, viewModel.isAnalyzing else { return }
+            // consume 每帧都会写 virtualPipa 的 @Published（hands / selection /
+            // noteLabel）。onReceive 是同步投递的，赶上视图更新时会报
+            // "Publishing changes from within view updates"，因此推到下一拍。
+            DispatchQueue.main.async {
+                // 排队期间可能已点「完成练习」或退回演示，进块后再确认一次。
+                guard mode == 1, viewModel.isAnalyzing else { return }
+                virtualPipa.consume(hands)
+            }
         }
         // 视频每推进 0.1 秒取当帧，跑同一套 Vision 21 点检测与评分。
         .onChange(of: demoVideo.progress) { _, _ in
@@ -215,13 +239,15 @@ struct TechniqueCoachView: View {
     }
 
     /// 无琵琶版本的指板线：四根竖弦 + 七个品，位置与虚拟琴控制器完全一致。
+    /// 画在骨骼覆盖层同一块等比画幅里，手的轨迹才不会和弦错位。
     private var virtualNeckOverlay: some View {
         Canvas { context, size in
+            let frame = fittedCameraRect(in: size)
             let neck = VirtualPipaGeometry.neck
-            let x0 = neck.minX * size.width
-            let y0 = neck.minY * size.height
-            let neckW = neck.width * size.width
-            let neckH = neck.height * size.height
+            let x0 = frame.minX + neck.minX * frame.width
+            let y0 = frame.minY + neck.minY * frame.height
+            let neckW = neck.width * frame.width
+            let neckH = neck.height * frame.height
             let strings = VirtualPipaGeometry.stringCount
             let positions = VirtualPipaGeometry.positionCount
 
@@ -240,7 +266,28 @@ struct TechniqueCoachView: View {
                 path.addLine(to: CGPoint(x: x, y: y0 + neckH))
                 context.stroke(path, with: .color(.white.opacity(0.4)), lineWidth: 2)
             }
+
+            if let selection = virtualPipa.selection {
+                let sx = x0 + neckW * CGFloat(selection.string + 1) / CGFloat(strings + 1)
+                let sy = y0 + neckH * CGFloat(selection.fret) / CGFloat(positions)
+                context.fill(Path(ellipseIn: CGRect(x: sx - 8, y: sy - 8, width: 16, height: 16)),
+                             with: .color(.yellow))
+            }
         }
+    }
+
+    /// 摄像头画幅按 scaledToFit 放进预览区后的实际矩形。
+    private func fittedCameraRect(in container: CGSize) -> CGRect {
+        let frame = viewModel.cameraFrameSize
+        guard frame.width > 0, frame.height > 0 else {
+            return CGRect(origin: .zero, size: container)
+        }
+        let scale = min(container.width / frame.width, container.height / frame.height)
+        let width = frame.width * scale
+        let height = frame.height * scale
+        return CGRect(x: (container.width - width) / 2,
+                      y: (container.height - height) / 2,
+                      width: width, height: height)
     }
 
     /// 双手识别状态小徽标
@@ -683,6 +730,7 @@ struct TechniqueCoachView: View {
     /// Play 阶段不再有「开始分析」：进入时已经自动开始，这里只负责收尾出报告。
     private var finishButton: some View {
         Button {
+            virtualPipa.stopAudio()
             if viewModel.isAnalyzing { viewModel.stopAnalysis() }
         } label: {
             HStack(spacing: 12) {
@@ -712,6 +760,8 @@ struct TechniqueCoachView: View {
         viewModel.selectedPiece = piece
         showPlayInvite = false
         mode = 1
+        // 合成引擎先起，音频会话留在 playAndRecord，麦克风评分通道不会被顶掉。
+        virtualPipa.startAudio(keepMicrophone: true)
         Task { await viewModel.startAnalysis() }
     }
     
