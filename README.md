@@ -300,6 +300,18 @@ PluckBuddy/
 
 The provisioning profile of a free Apple ID expires after 7 days; when it expires, reconnect to Xcode and re-sign to install again.
 
+## The Fingering Coach, from Demo to Play
+
+The Smart Fingering Coach runs in two phases on one page, and nothing is chosen before the app has shown how a piece should sound. This is the flow as it stands now; the four version entries that built it are kept unchanged in Version History below.
+
+1. **Demo.** The page opens on the reference clip of *Spring River Flower Moon Night*. The video is sampled as it plays, one frame every 0.1 seconds, and that frame goes through the same 21-point Vision pass the camera uses. The technique label, the four-dimension scores, the suggestion list and the status line follow the video, with the hand skeleton drawn on the picture itself. Until `spring_river_demo.mp4` is in the app bundle a placeholder stands in and the flow still runs to the end.
+2. **Sample report.** When the clip ends a report appears on its own. It is a sample that explains how the four dimensions are scored, and it is never written into practice history.
+3. **Invitation.** Closing the report brings up a card. Picking a piece starts the camera session at once; Start with finger fundamentals starts the same session on drills; Not now stays on the demo page, where the Try It Yourself button under the video brings the card back.
+4. **Play.** The camera feed carries only four strings and seven frets, with no instrument body, and your hands drive it: the left hand places a marker on the fret it holds, the right hand sounds the string it crosses, and a sweep sounds all four. The bottom bar puts the left and right hand badges on one side and the pitch readout on the other.
+5. **Your own report.** Finish Practice stops the session and the Pipa engine together and produces this run's report, which is the one that goes into history. Leaving the page stops the demo video and the audio engine.
+
+There is no Start Analysis button anywhere in this flow: entering Play already starts capture, and the only button in that phase ends it.
+
 ## Version History
 
 v1.0 through v1.3 were built as the Chinese edition between late September and early October 2026, each round driven by problems exposed by on-device testing. In parallel an English-only edition was developed from the same codebase. Both older editions are now archived; this repository unifies the line as PluckBuddy 2.0 and is the only maintained edition going forward. The commit history continues from the Chinese edition, so this repository shows the full trajectory from the first runnable build to today in one continuous timeline.
@@ -859,6 +871,18 @@ PluckBuddy/
 6. **摄像头 / 麦克风模块**(指法教练 / 调音 / 三个陪练)**必须真机运行**,模拟器无摄像头/麦克风
 
 免费 Apple ID 描述文件 7 天过期,到期需重连 Xcode 重新签名安装。
+
+## 从演示到 Play 的完整流程
+
+智能指法教练在同一个页面上分两段：进来先看一遍曲子该是什么样，再轮到你弹。下面是现在的实际流程，搭出这套流程的四条版本记录原样留在后面的版本演进里。
+
+1. **演示**:进页面先播《春江花月夜》示范片段。播放时每 0.1 秒取一帧，跑和摄像头完全相同的那套 21 点检测，技法标签、四维评分、改进建议和状态行都跟着视频走，手部骨架直接叠在画面上。`spring_river_demo.mp4` 还没加进工程时显示占位，流程照常走到最后。
+2. **示例报告**:片子放完自动弹出一份报告。这份是示例，用来说明四个维度怎么评，不会写进「我的成绩」。
+3. **邀请**:关掉报告弹出卡片。选一首曲子立刻开摄像头进 Play;点「按指法基本功开始」用基本功练习进同一个会话;点「稍后再说」留在演示页，视频下方那个「自己试试」按钮可以再把卡片叫出来。
+4. **Play**:摄像头画面上只有四根弦和七个品，不画琴身，由你的手来驱动。左手按住哪品就落一个点，右手过哪根弦就响哪根，扫过去四根一起响。底部状态栏一边是左右手徽标，另一边是音高读数。
+5. **自己的报告**:点「完成练习」同时收掉会话和虚拟琴引擎，出这一轮的评估报告，这份才写进历史。离开页面会停掉演示视频和音频引擎。
+
+整个流程里没有「开始分析」按钮:进 Play 就已经在采集，那一段里唯一的按钮负责收尾。
 
 ## 版本演进
 
