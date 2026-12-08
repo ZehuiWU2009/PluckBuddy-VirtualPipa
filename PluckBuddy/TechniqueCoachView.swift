@@ -228,14 +228,111 @@ struct TechniqueCoachView: View {
         }
         .overlay(alignment: .bottom) {
             if viewModel.isAnalyzing {
-                HStack(spacing: 10) {
+                // 音高读数放在这条底部状态栏里，靠右，左手/右手徽标靠左。
+                // 不要放左上角：那里是导航栏的返回按钮，会压在一起。
+                HStack(alignment: .bottom, spacing: 8) {
                     handBadge(L("左手"), detected: viewModel.leftHandDetected, color: .teal)
                     handBadge(L("右手"), detected: viewModel.rightHandDetected, color: .pink, sub: L("指法分析"))
+                    Spacer(minLength: 8)
+                    if mode == 1 {
+                        pitchBadge
+                    }
                 }
                 .padding(6)
             }
         }
         .padding(.horizontal)
+    }
+
+    /// Play 模式的音高读数，排在画面底部状态栏的右侧。
+    ///
+    /// 大字是**刚刚响过的那个音**，不是手大概指着哪里：只有合成引擎真的被调用
+    /// 才会更新，所以看到什么音就是听到什么音。右侧小字说明是哪根弦、什么位置。
+    /// 还没弹过时，先显示左手按着的音，让人知道下一拨会是什么。
+    private var pitchBadge: some View {
+        let hit = virtualPipa.lastPluck
+        let held = virtualPipa.selection
+        // 左手已经按到别的音上时，读数再补一行「按住」，否则大字还停在上一拨
+        // 的音上，看上去像没跟上手。还没弹过时大字本身就是按住的音，不重复。
+        let heldNote = held.map { VirtualPipaController.noteLabel(string: $0.string, fret: $0.fret) }
+        let heldDiffers: String? = {
+            guard let heldNote, let hit else { return nil }
+            if hit.isStrum { return heldNote }
+            return hit.note == heldNote ? nil : heldNote
+        }()
+
+        return VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(L("音高"))
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.55))
+
+                Text(pitchHeadline(hit: hit, held: held))
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .foregroundStyle(.yellow)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+
+                Text(pitchDetail(hit: hit, held: held))
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
+            }
+
+            if let heldDiffers {
+                Text("\(L("按住")) \(heldDiffers)")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.yellow.opacity(0.9))
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(Color.black.opacity(0.5)))
+        .layoutPriority(1)
+        .animation(.easeOut(duration: 0.12), value: hit)
+    }
+
+    private func pitchHeadline(hit: PluckHit?, held: PipaSelection?) -> String {
+        if let hit {
+            return hit.isStrum ? L("扫弦") : hit.note
+        }
+        if let held {
+            return VirtualPipaController.noteLabel(string: held.string, fret: held.fret)
+        }
+        return "—"
+    }
+
+    private func pitchDetail(hit: PluckHit?, held: PipaSelection?) -> String {
+        if let hit {
+            if hit.isStrum {
+                // 四根空弦一起响，把四个音名直接列出来比只写“扫弦”有用。
+                return VirtualPipaController.openStringLabels.joined(separator: " ")
+            }
+            return stringAndFret(string: hit.string, fret: hit.fret)
+        }
+        if let held {
+            return stringAndFret(string: held.string, fret: held.fret)
+        }
+        return L("弹一下试试")
+    }
+
+    /// 「老弦 · 相2」这样的定位说明。弦名沿用调音器的传统叫法，
+    /// 索引 0 是缠弦（最粗），3 是子弦（最细）。
+    private func stringAndFret(string: Int, fret: Int) -> String {
+        let names = PipaTuning.stringNames
+        let name = L(names[min(names.count - 1, max(0, string))])
+        return "\(name) · \(positionName(fret))"
+    }
+
+    /// 品位叫法按真琵琶来：空弦之外，前六个位置是相，之后才是品。
+    /// 不写成“第N品”，否则前六格会被说成品，行家一眼看出不对。
+    private func positionName(_ fret: Int) -> String {
+        if fret <= 0 { return L("空弦") }
+        if fret <= PipaTuning.xiangCount {
+            return String(format: L("相%d"), fret)
+        }
+        return String(format: L("品%d"), fret - PipaTuning.xiangCount)
     }
 
     /// 无琵琶版本的指板线：四根竖弦 + 七个品，位置与虚拟琴控制器完全一致。
@@ -265,6 +362,25 @@ struct TechniqueCoachView: View {
                 path.move(to: CGPoint(x: x, y: y0))
                 path.addLine(to: CGPoint(x: x, y: y0 + neckH))
                 context.stroke(path, with: .color(.white.opacity(0.4)), lineWidth: 2)
+            }
+
+            // 每根弦下沿标出它现在会响的音：左手按住的那根报按下的音，其余报空弦。
+            // 贴在弦的同一列上，抬头看读数之前就知道下一拨是什么音。
+            let labelY = min(size.height - 8, y0 + neckH + 14)
+            let held = virtualPipa.selection
+            for s in 0..<strings {
+                let x = x0 + neckW * CGFloat(s + 1) / CGFloat(strings + 1)
+                let isActive = held?.string == s
+                let fret = isActive ? (held?.fret ?? 0) : 0
+                context.draw(
+                    Text(VirtualPipaController.noteLabel(string: s, fret: fret))
+                        .font(.system(size: 11,
+                                      weight: isActive ? .bold : .semibold,
+                                      design: .rounded))
+                        .foregroundStyle(isActive ? Color.yellow : Color.white.opacity(0.7)),
+                    at: CGPoint(x: x, y: labelY),
+                    anchor: .center
+                )
             }
 
             if let selection = virtualPipa.selection {
@@ -760,8 +876,9 @@ struct TechniqueCoachView: View {
         viewModel.selectedPiece = piece
         showPlayInvite = false
         mode = 1
-        // 合成引擎先起，音频会话留在 playAndRecord，麦克风评分通道不会被顶掉。
-        virtualPipa.startAudio(keepMicrophone: true)
+        // 合成引擎先起：会话只用播放，声音门控取渲染输出，页面上只有一个
+        // AVAudioEngine 在跑，不会出现两路引擎互顶导致没声。
+        virtualPipa.startAudio()
         Task { await viewModel.startAnalysis() }
     }
     

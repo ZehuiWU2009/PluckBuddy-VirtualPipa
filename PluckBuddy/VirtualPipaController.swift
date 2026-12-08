@@ -35,6 +35,17 @@ struct PipaSelection: Equatable {
     let fret: Int
 }
 
+/// 一次已经发声的拨弦或扫弦，用于界面上的音高读数。
+///
+/// `note` 是音名（如 "D3"）；扫弦时四根弦一起响，`note` 留空、`isStrum` 为真，
+/// 由界面自己拼“扫弦”字样，避免把四个音名塞进一行大字。
+struct PluckHit: Equatable {
+    let note: String
+    let string: Int
+    let fret: Int
+    let isStrum: Bool
+}
+
 /// Normalized geometry of the virtual neck, shared by the gesture controller
 /// and the Canvas that draws it. Screen space: origin top-left, x and y in
 /// 0...1, y growing downward. Keeping these numbers in one place is what stops
@@ -64,6 +75,10 @@ class VirtualPipaController: ObservableObject {
     @Published var selection: PipaSelection?
     /// Human-readable note label for the HUD, e.g. "A4".
     @Published var noteLabel: String = ""
+    /// The note that actually sounded last. Set only when the engine is asked to
+    /// make a sound, so the readout reports what was heard rather than where a
+    /// hand happens to be pointing.
+    @Published var lastPluck: PluckHit?
     @Published var isRunning = false
     /// Set when VirtualPipaEngine fails to start, so the view can explain it.
     @Published var engineError: String?
@@ -151,7 +166,22 @@ class VirtualPipaController: ObservableObject {
     // ([45, 50, 52, 57]): index 0 is the thick Chan string, index 3 the thin
     // Zi string. Standard 正调 A-d-e-a = A2 / d3 / e3 / a3, the register the
     // instrument actually sounds in and the one the fitted model was measured at.
-    private let openFreqs: [Double] = [110.0, 146.83, 164.81, 220.0]
+    private let openFreqs: [Double] = VirtualPipaController.openStringFreqs
+
+    /// 空弦基频，索引与 `VirtualPipaEngine.pluck(string:)` 一致。
+    /// 界面要给每根弦标当前音名，所以放在静态成员上供 Canvas 直接读。
+    static let openStringFreqs: [Double] = [110.0, 146.83, 164.81, 220.0]
+
+    /// 某根弦按在某品上的音名，例如 (3, 0) → "A3"，(0, 2) → "B2"。
+    /// 只做等分律换算，和交给合成引擎的 `fret` 完全同一套口径。
+    static func noteLabel(string: Int, fret: Int) -> String {
+        noteName(string: string, fret: fret, openFreqs: openStringFreqs)
+    }
+
+    /// 四根空弦的音名，从粗弦到细弦。
+    static var openStringLabels: [String] {
+        (0..<VirtualPipaGeometry.stringCount).map { noteLabel(string: $0, fret: 0) }
+    }
 
     // MARK: - Frame-to-frame gesture memory
 
@@ -265,15 +295,14 @@ class VirtualPipaController: ObservableObject {
         }
         camera.configureSession()
         camera.startSession()
-        startAudio(keepMicrophone: false)
+        startAudio()
     }
 
     /// Start only the renderer. The Smart Fingering Coach already owns the
     /// camera and hands, so it calls this instead of `start()` and feeds frames
-    /// through `consume(_:)`. `keepMicrophone` keeps the sound gate alive there.
-    func startAudio(keepMicrophone: Bool) {
+    /// through `consume(_:)`.
+    func startAudio() {
         engineError = nil
-        VirtualPipaEngine.shared.configureForTechniqueCoach(keepMicrophone)
         if VirtualPipaEngine.shared.isRunning {
             VirtualPipaEngine.shared.stop()
         }
@@ -297,6 +326,7 @@ class VirtualPipaController: ObservableObject {
         hands = []
         selection = nil
         noteLabel = ""
+        lastPluck = nil
         rightWristPrev = nil
         wristTrail.removeAll()
         rightFingerPrev.removeAll()
@@ -422,6 +452,9 @@ class VirtualPipaController: ObservableObject {
                 let startsOn = Self.stringForX(first.point.x, reversed: stringOrderReversed)
                 if selection == nil || startsOn == selection?.string {
                     VirtualPipaEngine.shared.strum(ascending: dx > 0, velocity: 0.78)
+                    // 扫弦是四根空弦一起响，没有单一音高可报，标成扫弦让界面
+                    // 自己写“扫弦”，而不是挑其中一根弦冒充。
+                    lastPluck = PluckHit(note: "", string: -1, fret: 0, isStrum: true)
                 }
                 lastSweep = now
                 wristTrail.removeAll()
@@ -494,14 +527,18 @@ class VirtualPipaController: ObservableObject {
             else { continue }
 
             let velocity = pluckVelocity(for: stroke.travel, threshold: threshold)
+            // 真正发声的弦和品：左手按住时以左手为准，否则是这根空弦。
+            let sounded: (string: Int, fret: Int)
             if let sel = selection {
                 guard string == sel.string else { continue }
-                VirtualPipaEngine.shared.pluck(string: sel.string, fret: sel.fret,
-                                               velocity: velocity, position: 0.5)
+                sounded = (sel.string, sel.fret)
             } else {
-                VirtualPipaEngine.shared.pluck(string: string, fret: 0,
-                                               velocity: velocity, position: 0.5)
+                sounded = (string, 0)
             }
+            VirtualPipaEngine.shared.pluck(string: sounded.string, fret: sounded.fret,
+                                           velocity: velocity, position: 0.5)
+            lastPluck = PluckHit(note: Self.noteLabel(string: sounded.string, fret: sounded.fret),
+                                 string: sounded.string, fret: sounded.fret, isStrum: false)
             lastPluckByFinger[stroke.finger] = now
             break
         }
@@ -747,10 +784,10 @@ class VirtualPipaController: ObservableObject {
 
     private static func noteName(freq: Double) -> String {
         guard freq > 0 else { return "" }
-        let n = Int(round(12 * log2(freq / 440.0)))   // semitones from A4
-        let names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
-        let idx = ((n + 9) % 12 + 12) % 12             // A4 -> index 9
-        let octave = 4 + (n + 9) / 12
-        return "\(names[idx])\(octave)"
+        // 「相对 A4 的半音数」在琵琶的音区里是负数（空弦都在 A4 以下），
+        // 用整数除法算八度会被截断，A2 会写成 A3。改走 MIDI 编号，
+        // 八度由 PipaTuning 统一算，全工程只留一套音名换算。
+        let midi = Int((69.0 + 12.0 * log2(freq / 440.0)).rounded())
+        return PipaTuning.noteName(midi)
     }
 }

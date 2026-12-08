@@ -109,6 +109,13 @@ class TechniqueCoachViewModel: ObservableObject {
     /// 8 个窗口约合 4 秒实际琵琶声，敲桌子这类瞬态凑不到这个量。
     private static let minTotalPipaWindows = 8
 
+    /// Play 模式的最小拨弦次数：拨响 6 根弦（含扫弦）才算真的在弹。
+    /// 这条只做补充，不替代声音证据——虚拟琴没出声时音频侧仍然判空。
+    private static let minRenderedStrokes = 6
+
+    /// 本次练习开始时的拨弦计数，用来算本轮真正拨响了多少根弦
+    private var strokeBaseline = 0
+
     /// 当前连续判为琵琶声的分类窗口数
     private var consecutivePipaWindows = 0
     /// 本次会话里最长的一段连续琵琶声（窗口数）
@@ -161,6 +168,9 @@ class TechniqueCoachViewModel: ObservableObject {
         visionTechniqueClassifier.reset()
         report = nil
 
+        // 拨弦计数基线：Play 模式拨的是虚拟琴，这里记录本轮真正拨响了多少根弦
+        strokeBaseline = VirtualPipaEngine.shared.strokeCount
+
         // 持续琵琶声的连续计数也要清零，否则上一轮的记录会让本轮开局就通过判定
         consecutivePipaWindows = 0
         longestPipaRun = 0
@@ -194,7 +204,7 @@ class TechniqueCoachViewModel: ObservableObject {
             // startSimulatedDetection()  // ⚠️ 已禁用模拟数据，等待真实算法实现
             
             // 4. 启动 Core ML 声音分类，与视觉通道交叉验证
-            await startSoundClassification()
+            startSoundClassification()
             
         } catch {
             print("❌ 启动捕获失败: \(error.localizedDescription)")
@@ -236,8 +246,12 @@ class TechniqueCoachViewModel: ObservableObject {
         // 乐句之间的休止会打断连续段，只看连续就会把完整演奏误判成没在弹。
         let continuousOK = longestPipaRun >= Self.minConsecutivePipaWindows
         let cumulativeOK = totalPipaWindows >= Self.minTotalPipaWindows
-        let sustainedPipaHeard = continuousOK || cumulativeOK
-        print("🎼 持续琵琶声判定：最长连续 \(longestPipaRun) 窗（需 ≥ \(Self.minConsecutivePipaWindows)）| 累计 \(totalPipaWindows) 窗（需 ≥ \(Self.minTotalPipaWindows)）→ \(sustainedPipaHeard ? "通过" : "不通过")")
+        // Play 模式弹的是虚拟琴：本轮真的拨响过足够多的弦，本身就是「在演奏」
+        // 的证据。端侧模型对合成音色的判断只作补充，判错时不该把练习作废。
+        let strokes = VirtualPipaEngine.shared.strokeCount - strokeBaseline
+        let renderedPlayOK = strokes >= Self.minRenderedStrokes
+        let sustainedPipaHeard = continuousOK || cumulativeOK || renderedPlayOK
+        print("🎼 持续琵琶声判定：最长连续 \(longestPipaRun) 窗（需 ≥ \(Self.minConsecutivePipaWindows)）| 累计 \(totalPipaWindows) 窗（需 ≥ \(Self.minTotalPipaWindows)）| 拨弦 \(strokes) 次（需 ≥ \(Self.minRenderedStrokes)）→ \(sustainedPipaHeard ? "通过" : "不通过")")
 
         // 没有足够的琵琶声音与手型证据时不生成分数，避免静音也得到 70+。
         guard sustainedPipaHeard && audioAnalyzer.hasSufficientEvidence(duration: sessionDuration) else {
@@ -753,23 +767,15 @@ class TechniqueCoachViewModel: ObservableObject {
     
     // MARK: - Core ML 声音分类
     
-    /// 启动端侧声音分类，为技法识别提供音频侧佐证
-    private func startSoundClassification() async {
+    /// 启动端侧声音分类，为技法识别提供音频侧佐证。
+    ///
+    /// Play 模式弹的是虚拟琴，声源就是本机合成出来的弦音，所以门控直接吃渲染
+    /// 输出：既不用麦克风权限，也不会和输出引擎抢同一个音频会话。真机上「琴不
+    /// 出声 + 退出判未听到琵琶声」就是两个引擎互顶造成的。
+    private func startSoundClassification() {
         guard soundClassifier.isAvailable else {
             print("⚠️ PipaSoundClassifier 未加载成功，本次仅使用视觉通道识别技法")
             soundSceneLabel = "声音模型不可用"
-            return
-        }
-        
-        let granted = await withCheckedContinuation { continuation in
-            AVAudioApplication.requestRecordPermission(completionHandler: { granted in
-                continuation.resume(returning: granted)
-            })
-        }
-        
-        guard granted else {
-            print("❌ 麦克风权限被拒绝，声音分类未启用")
-            soundSceneLabel = "未授权麦克风"
             return
         }
         
@@ -783,14 +789,16 @@ class TechniqueCoachViewModel: ObservableObject {
         soundClassifier.onSamples = { [weak self] samples in
             self?.audioAnalyzer.process(samples)
         }
-        
-        do {
-            try await soundClassifier.start()
-            print("🎧 声音分类已启动：Core ML PipaSoundClassifier，16 kHz 端侧推理")
-        } catch {
-            print("❌ 声音分类启动失败: \(error.localizedDescription)")
-            soundSceneLabel = "麦克风启动失败"
+
+        soundClassifier.startFromRenderer()
+        // 引擎可能还在启动中，installRenderTap 会把 tap 补在节点起来之后，
+        // 第一个音不会被启动延迟吃掉。这里只捕获分类器本身（它已经是
+        // Sendable），不捕获 self：tap 在音频 IO 线程上跑，不能带主 actor 隔离。
+        let classifier = soundClassifier
+        VirtualPipaEngine.shared.installRenderTap { buffer, _ in
+            classifier.feedRendered(buffer)
         }
+        print("🎧 声音分类已启动：Core ML PipaSoundClassifier，取样自虚拟琴渲染输出")
     }
     
     /// 记录声音分类结果
@@ -1311,6 +1319,8 @@ final class PipaSoundClassifierEngine: @unchecked Sendable {
     private var pendingSamples: [Float] = []
     private var recentProbabilities: [Double] = []
     private var isRunning = false
+    /// 虚拟琴演奏模式：声音来自合成引擎的渲染输出，本类不建采集引擎、不碰会话。
+    private var isFedByRenderer = false
     private var didActivateSession = false
     
     init() {
@@ -1324,7 +1334,21 @@ final class PipaSoundClassifierEngine: @unchecked Sendable {
     }
     
     deinit {
-        stop()
+        // 这里不能调用 `stop()`：它内部是 `queue.async { self.stopLocked() }`，
+        // 从 deinit 里捕获 self 等于把一个已经开始析构的对象重新强引用活过来。
+        // Swift 运行时会判定 “deallocated with non-zero retain count” 并直接
+        // abort，真机上的表现就是主线程 SIGABRT。改成只把引擎和会话开关拷出来，
+        // 闭包里不再出现 self。
+        guard let runningEngine = engine else { return }
+        let activatedSession = didActivateSession
+        let workQueue = queue
+        workQueue.async {
+            runningEngine.inputNode.removeTap(onBus: 0)
+            runningEngine.stop()
+            if activatedSession {
+                try? AVAudioSession.sharedInstance().setActive(false)
+            }
+        }
     }
     
     // MARK: - 模型加载
@@ -1392,9 +1416,39 @@ final class PipaSoundClassifierEngine: @unchecked Sendable {
         }
     }
     
+    /// 虚拟琴演奏模式：声音由合成引擎渲染出来，本类只做推理。
+    ///
+    /// 不建采集引擎也不动音频会话。之前教练页同时跑「虚拟琴输出引擎」和
+    /// 「麦克风采集引擎」两个 `AVAudioEngine`，它们共用同一个 session 抢 IO
+    /// 单元，后起来的那个会把先起来的那个顶掉——表现就是琴不出声、声音门控
+    /// 也收不到任何样本，退出时再判「未听到琵琶声」。
+    func startFromRenderer() {
+        queue.async {
+            guard !self.isRunning, self.model != nil else { return }
+            self.pendingSamples.removeAll()
+            self.recentProbabilities.removeAll()
+            self.didActivateSession = false
+            self.isFedByRenderer = true
+            self.isRunning = true
+        }
+    }
+
+    /// 收到渲染节点 tap 出来的缓冲（48 kHz 立体声），转成 16 kHz 单声道后入窗。
+    /// 由音频 IO 线程调用，只做转换和一次队列投递。
+    func feedRendered(_ buffer: AVAudioPCMBuffer) {
+        let samples = Self.monoSamples(from: buffer, targetSampleRate: Self.sampleRate)
+        guard !samples.isEmpty else { return }
+        onSamples?(samples)
+        queue.async { [weak self] in
+            guard let self, self.isRunning else { return }
+            self.append(samples)
+        }
+    }
+
     /// 只能在 `queue` 上调用。
     private func startLocked() throws {
         guard !isRunning, model != nil else { return }
+        isFedByRenderer = false
         
         let session = AVAudioSession.sharedInstance()
         // 与调音器 AudioManager 使用同一套会话配置：可录音也可外放（节拍器/示范音），
@@ -1450,6 +1504,7 @@ final class PipaSoundClassifierEngine: @unchecked Sendable {
         pendingSamples.removeAll()
         recentProbabilities.removeAll()
         isRunning = false
+        isFedByRenderer = false
         // 只有这次采集确实是我们激活的会话才去关闭，避免误伤调音器还在用的会话
         if didActivateSession {
             try? AVAudioSession.sharedInstance().setActive(false)

@@ -38,10 +38,13 @@ final class VirtualPipaEngine: ObservableObject {
     private enum StartState { case idle, starting, started, failed }
     private var startState: StartState = .idle
 
-    /// Standalone Virtual Pipa playback needs only output. Inside the Smart
-    /// Fingering Coach the same session must also keep the microphone tap alive
-    /// for the sound gate, so playback uses playAndRecord instead.
-    private var keepMicrophoneAlive = false
+    /// The Smart Fingering Coach needs to hear the strings it just played. Its
+    /// sound gate is fed from this engine's own render tap instead of the
+    /// microphone, so the app never runs a second `AVAudioEngine` next to this
+    /// one: two engines and one shared session fight over the IO unit, and the
+    /// usual outcome is that both go quiet. Stored here because the tap has to
+    /// be attached to whichever node exists once the start completes.
+    private var renderTapHandler: (@Sendable (AVAudioPCMBuffer, AVAudioTime) -> Void)?
 
     /// Surfaced in the UI when the audio session refuses to start, so a silent
     /// instrument is never mistaken for a broken view.
@@ -60,10 +63,20 @@ final class VirtualPipaEngine: ObservableObject {
 
     private init() {}
 
-    /// Call before `ensureStarted()` when the coach needs the virtual strings
-    /// and the live microphone at the same time.
-    func configureForTechniqueCoach(_ enabled: Bool) {
-        keepMicrophoneAlive = enabled
+    /// Forward every rendered buffer out of the engine. Safe to call before the
+    /// engine has finished starting: the tap is attached as soon as the source
+    /// node comes up, so the first pluck is not lost to the start delay.
+    ///
+    /// The handler is `@Sendable` on purpose. A plain closure written at a
+    /// `@MainActor` call site inherits main-actor isolation, and this one runs
+    /// on the audio IO thread — that mismatch is the crash this project already
+    /// hit once with the render block.
+    func installRenderTap(_ handler: @escaping @Sendable (AVAudioPCMBuffer, AVAudioTime) -> Void) {
+        renderTapHandler = handler
+        guard let source = sourceNode else { return }
+        source.removeTap(onBus: 0)
+        source.installTap(onBus: 0, bufferSize: 4096, format: nil,
+                          block: VirtualPipaEngine.makeTapBlock(handler))
     }
 
     @discardableResult
@@ -80,13 +93,11 @@ final class VirtualPipaEngine: ObservableObject {
             // called on the main thread.
             let gain = masterGain
             let bright = brightness
-            let keepMic = keepMicrophoneAlive
             startState = .starting
             Task { [weak self] in
                 guard let self else { return }
                 do {
-                    try await self.startOffMain(masterGain: gain, brightness: bright,
-                                                keepMicrophoneAlive: keepMic)
+                    try await self.startOffMain(masterGain: gain, brightness: bright)
                 } catch {
                     self.reportStartError(error)
                     self.startState = .failed
@@ -99,8 +110,7 @@ final class VirtualPipaEngine: ObservableObject {
     /// Blocking setup (audio session + AVAudioEngine graph) — runs entirely off
     /// the main actor. It reads nothing from `self` except the captured `engine`,
     /// and hands the live kernel/source back to the main actor on success.
-    private func startOffMain(masterGain: Float, brightness: Double,
-                              keepMicrophoneAlive: Bool) async throws {
+    private func startOffMain(masterGain: Float, brightness: Double) async throws {
         let engine = self.engine
         let preferredSampleRate = self.preferredSampleRate
 
@@ -108,17 +118,10 @@ final class VirtualPipaEngine: ObservableObject {
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
                     let session = AVAudioSession.sharedInstance()
-                    if keepMicrophoneAlive {
-                        // The coach is already recording for its sound gate.
-                        // Switching to .playback here would tear that tap down,
-                        // so keep the session in playAndRecord and mix both.
-                        try session.setCategory(.playAndRecord, mode: .measurement,
-                                                options: [.mixWithOthers, .defaultToSpeaker])
-                    } else {
-                        // Standalone Virtual Pipa: output only, no recording
-                        // permission needed for the no-instrument experience.
-                        try session.setCategory(.playback, options: [.mixWithOthers])
-                    }
+                    // Output only. The coach no longer records alongside the
+                    // strings, so nothing else in the app asks for the mic in
+                    // this session and playback never has to share the IO unit.
+                    try session.setCategory(.playback, options: [.mixWithOthers])
                     try session.setPreferredSampleRate(preferredSampleRate)
                     try session.setActive(true)
 
@@ -173,6 +176,13 @@ final class VirtualPipaEngine: ObservableObject {
         self.startState = .started
         self.startupError = nil
         self.isRunning = true
+
+        // The coach may have asked for the tap while the engine was still
+        // starting; attach it now that the node exists.
+        if let handler = renderTapHandler {
+            source.installTap(onBus: 0, bufferSize: 4096, format: nil,
+                              block: VirtualPipaEngine.makeTapBlock(handler))
+        }
     }
 
     /// Translates a start failure into a user-facing message.
@@ -206,24 +216,33 @@ final class VirtualPipaEngine: ObservableObject {
         }
     }
 
+    /// Same reason as the render block: a tap block written inside a `@MainActor`
+    /// method is isolated to the main actor, and CoreAudio calls it from the IO
+    /// thread. Building it here keeps it free of any actor isolation.
+    nonisolated private static func makeTapBlock(_ handler: @escaping @Sendable (AVAudioPCMBuffer, AVAudioTime) -> Void) -> AVAudioNodeTapBlock {
+        { buffer, time in handler(buffer, time) }
+    }
+
     /// Begins rendering the virtual Pipa and forwards every rendered buffer to
     /// `onBufferReceived` — the exact closure `AudioManager.startListening` would
     /// have handed the microphone tap. Downstream resampling (48 kHz to 16 kHz)
     /// and the mlmodel input therefore behave identically to the live-mic path.
-    func startVirtualListening(onBufferReceived: @escaping (AVAudioPCMBuffer, AVAudioTime) -> Void) throws {
+    func startVirtualListening(onBufferReceived: @escaping @Sendable (AVAudioPCMBuffer, AVAudioTime) -> Void) throws {
         guard ensureStarted(), let source = sourceNode else {
             throw VirtualPipaError.kernelUnavailable
         }
-        source.installTap(onBus: 0, bufferSize: 4096, format: nil) { [weak self] buffer, time in
+        source.installTap(onBus: 0, bufferSize: 4096, format: nil,
+                          block: VirtualPipaEngine.makeTapBlock { [weak self] buffer, time in
             guard let self else { return }
             // The mic path is mono, so downmix here to keep the classifier's
             // existing 48 kHz -> 16 kHz resampler happy.
             onBufferReceived(self.makeMono(from: buffer), time)
-        }
+        })
     }
 
     func stop() {
         sourceNode?.removeTap(onBus: 0)
+        renderTapHandler = nil
         engine.stop()
         startState = .idle
         core = nil
@@ -235,7 +254,7 @@ final class VirtualPipaEngine: ObservableObject {
 
     /// Averages interleaved-or-planar multichannel input down to mono. Returns
     /// the input unchanged when it is already mono or cannot be read.
-    private func makeMono(from buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer {
+    nonisolated private func makeMono(from buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer {
         let channels = Int(buffer.format.channelCount)
         guard channels > 1, let src = buffer.floatChannelData else { return buffer }
         let frames = Int(buffer.frameLength)
@@ -256,23 +275,31 @@ final class VirtualPipaEngine: ObservableObject {
 
     // MARK: - Performance interface
 
+    /// 真正拨响过弦的次数（弹挑/扫弦各算一次，轮指按一次算）。
+    /// 智能指法教练的 Play 模式用它作为「确实在弹」的硬证据：端侧模型对合成
+    /// 音色的判断只作补充，模型判错时不该把一场真实的练习作废。
+    private(set) var strokeCount: Int = 0
+
     /// Every entry point guards on a live kernel. Starting the audio session is
     /// allowed to fail on a real device, and the old force-unwrap turned that
     /// into a crash on the very first pluck. A failed start now leaves the view
     /// alive and reports the reason through `startupError`.
     func pluck(string: Int, fret: Int, velocity: Double = 0.85, position: Double = 0.5) {
         guard ensureStarted(), let core else { return }
+        strokeCount += 1
         core.pluck(string: string, fret: fret, velocity: velocity, position: position)
     }
 
     func strum(ascending: Bool = true, velocity: Double = 0.78) {
         guard ensureStarted(), let core else { return }
+        strokeCount += 1
         core.strum(ascending: ascending, velocity: velocity)
     }
 
     /// Wheel (轮指): five fingers thrown in turn across one string.
     func tremolo(string: Int, fret: Int, rate: Double, cycles: Double, velocity: Double = 0.5) {
         guard ensureStarted(), let core else { return }
+        strokeCount += 1
         core.tremolo(string: string, fret: fret, rate: rate, cycles: cycles, velocity: velocity)
     }
 

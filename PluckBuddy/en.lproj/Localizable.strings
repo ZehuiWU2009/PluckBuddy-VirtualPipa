@@ -196,6 +196,12 @@
 "手臂带动充分" = "The arm leads the motion well";
 "手臂带动的扫弦动作" = "Arm-driven sweeping motion";
 "扫弦" = "Sweep";
+"空弦" = "open string";
+"相%d" = "xiang %d";
+"品%d" = "fret %d";
+"音高" = "Pitch";
+"按住" = "Held";
+"弹一下试试" = "Pluck a string";
 "扫弦: %d 次\n" = "Sweeps: %d times\n";
 "扫弦力量可视化" = "Visualize the power of your sweep";
 "扫弦技法很标准，继续保持！" = "Your sweep technique is very solid, keep it up!";

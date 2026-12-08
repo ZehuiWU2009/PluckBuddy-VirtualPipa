@@ -545,6 +545,14 @@ v1.0 through v1.3 were built as the Chinese edition between late September and e
 - The classifier engine now starts and stops on its own serial queue. Session setup used to run on whichever thread made the call, which the Thread Performance Checker reported as an audio-session hang risk on the main thread.
 - A sweep is now read from a short wrist trajectory instead of a single frame-to-frame jump. The wrist reading is dropped when confidence is low or when it lands further from the fingertips than a real wrist can be, the trajectory needs at least three samples over 0.12 seconds with small, same-direction steps, and it has to cross the neck band that is actually drawn. A joint that flickers to the far side of the frame can no longer set all four strings ringing at once.
 
+### v3.19 · The readout says what actually sounded, one engine instead of two (2026-12-08)
+
+- Play mode now shows the note it just sounded. The readout sits at the right end of the bottom status bar, next to the hand badges, which keeps it clear of the back button in the navigation bar. The large figure is the note that actually rang: it is written only when the synthesis engine is asked to sound a string, so what is displayed is what was heard rather than where a hand happens to be pointing. A smaller line names the string and the position, using 相 for the first six stops and 品 after them, the way a real Pipa is described. When the left hand has already moved to another note, a short "Held" line underneath keeps the two readings apart. A sweep prints the word and lists the four open strings beside it.
+- Every string is labelled under the neck with the note it will sound next, and the string under the left hand turns yellow and bold, so the next note is visible before the stroke is made.
+- Note names were one octave too high. The previous conversion divided integers, and integer division truncates toward zero, so the low strings lost an octave and A2 was printed as A3. Pitch class and octave are now read from the MIDI number of the measured frequency.
+- Play mode runs a single audio engine. The coach used to keep the session in play-and-record so microphone capture could feed the sound gate while the strings played; two engines shared one IO unit, the later one took it, and the usual outcome was silent strings and a session that ended with "no Pipa heard". The gate is now fed from the virtual Pipa's own render tap, converted to 16 kHz mono, so no microphone permission is involved and nothing competes for the session.
+- A rendered stroke counts as evidence as well. Six strings plucked in one session pass the "was actually playing" check on its own, so a model that misreads a synthesised timbre can no longer void a real practice run.
+
 ## Known Limitations / To Be Improved
 
 - Classifier precision is still limited by the training data distribution. If the real-device console shows `rms > 0.05` but `pipa < 0.3`, the model's discriminative power is insufficient for the current microphone sound quality, and it needs to be retrained with the Create ML Sound Analysis template (≥ 30 clips of 16 kHz audio per class; a clearly better model can usually be produced within 30 minutes)
@@ -1096,6 +1104,14 @@ v1.0 到 v1.3 是 2026 年 9 月底到 10 月初以中文版形态走完的四�
 - 教练模式的音频会话改成可录可播。技法分类要收音，虚拟琴要出声，两者共用一条会话而不是互相抢，练习结束时会话会还回去。
 - 技法分类引擎的启动和停止挪到自己那条串行队列。之前会话配置跟着调用线程走，从主线程进来就会被性能检查工具报成音频会话卡顿风险。
 - 扫弦改成看一小段手腕轨迹，不再比较相邻两帧的差。手腕读数置信度低、或者离五指指尖远到不可能是真手腕，直接不用；轨迹要至少三个采样点、跨过 0.12 秒、每步都是小幅同向位移，而且真的横跨画出来的琴颈。关键点偶尔闪到画面另一侧，不会再把四根弦一起拨响。
+
+### v3.19 · 音高读数只说听到的，一个引擎代替两个(2026-12-08)
+
+- Play 模式能看见刚刚弹响的那个音。读数放在底部状态栏右端、左右手徽标旁边，让开导航栏的返回按钮，不再压在三角上。大字只写真正响过的音：只有合成引擎真的被要求发声才更新，所以看到的就是听到的，不是手大概指着哪里。旁边小字说明这是哪根弦、什么位置，前六格按真琵琶叫相，之后才叫品。扫弦时大字写「扫弦」，右侧把四根空弦的音名并排列出。左手已经按到别的音时，下面再补一行「按住」，上一拨和下一拨分得清。
+- 琴颈下沿给每根弦标出它下一拨会响的音，左手按住的那根变黄加粗，出手前就知道下一句弹什么。
+- 音名整体高了一个八度。原来那套换算是整数除法，向零截断，低音弦被吃掉一个八度，A2 被写成 A3。现在先把测到的频率换成 MIDI 音号，再取音名与八度。
+- Play 模式只跑一个音频引擎。之前教练页把会话留在可录可播，让麦克风喂声音门控、同时让琴出声，两个引擎共用同一个 IO 单元，后起来的把先起来的顶掉，表现就是琴不出声、结束还判「未听见琵琶声」。门控改成直接吃虚拟琴渲染出来的那一路，转成 16 kHz 单声道，不再需要麦克风权限，也没有第二路去抢会话。
+- 拨弦本身也算证据。一轮里拨响六根弦，就足以通过「真的在演奏」这一关，端侧模型对合成音色判断失误时不会再把一次真练习作废。
 
 ## 已知限制 / 待改进
 
